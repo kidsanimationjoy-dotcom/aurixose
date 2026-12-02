@@ -69,6 +69,13 @@ jobs:
           python -m pip install --upgrade pip pyinstaller
           python -m PyInstaller --noconfirm --clean --onefile --windowed --name AURIXOSE aurixose/main.py
 
+      - name: Upload source archive for the next development pass
+        uses: actions/upload-artifact@v4
+        with:
+          name: AURIXOSE-v1.2.0-source
+          path: aurixose-v1.2.0.zip
+          if-no-files-found: error
+
       - name: Upload AURIXOSE.exe
         uses: actions/upload-artifact@v4
         with:
