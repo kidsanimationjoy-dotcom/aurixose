@@ -4,11 +4,11 @@ on:
   push:
     branches: [ main ]
     paths:
-      - 'release-bundle/part-04.b64'
+      - 'release-v1.1-bundle/part-14.b64'
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -17,34 +17,31 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Reassemble and extract tested source bundle
-        if: ${{ hashFiles('release-bundle/part-01.b64') != '' }}
+      - name: Reassemble v1.1.0 source archive
         shell: pwsh
         run: |
           $parts = @(
-            "release-bundle/part-01.b64",
-            "release-bundle/part-02.b64",
-            "release-bundle/part-03.b64",
-            "release-bundle/part-04.b64"
+            "release-v1.1-bundle/part-01.b64",
+            "release-v1.1-bundle/part-02.b64",
+            "release-v1.1-bundle/part-03.b64",
+            "release-v1.1-bundle/part-04.b64",
+            "release-v1.1-bundle/part-05.b64",
+            "release-v1.1-bundle/part-06.b64",
+            "release-v1.1-bundle/part-07.b64",
+            "release-v1.1-bundle/part-08.b64",
+            "release-v1.1-bundle/part-09.b64",
+            "release-v1.1-bundle/part-10.b64",
+            "release-v1.1-bundle/part-11.b64",
+            "release-v1.1-bundle/part-12.b64",
+            "release-v1.1-bundle/part-13.b64",
+            "release-v1.1-bundle/part-14.b64"
           )
           $encoded = ($parts | ForEach-Object { (Get-Content -Raw $_).Trim() }) -join ""
           $bytes = [Convert]::FromBase64String($encoded)
-          [IO.File]::WriteAllBytes("aurixose-source.zip", $bytes)
-          Expand-Archive -Path "aurixose-source.zip" -DestinationPath "source" -Force
-          Get-ChildItem -Path "source/AURIXOSE" -Force | Where-Object { $_.Name -ne ".github" } | Copy-Item -Destination "." -Recurse -Force
-
-      - name: Commit readable source files and remove temporary bundle
-        if: ${{ hashFiles('release-bundle/part-01.b64') != '' }}
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add README.md .gitignore requirements.txt run_windows.bat build_windows_exe.bat VERSION.txt aurixose/main.py tests/test_app.py
-          git rm -f --ignore-unmatch release-bundle/part-01.b64 release-bundle/part-02.b64 release-bundle/part-03.b64 release-bundle/part-04.b64 source-bundle/part-01.b64
-          if ((git status --porcelain).Length -gt 0) {
-            git commit -m "Add AURIXOSE v1.0.0 desktop source"
-            git push
+          [IO.File]::WriteAllBytes("aurixose-v1.1.0.zip", $bytes)
+          Expand-Archive -Path "aurixose-v1.1.0.zip" -DestinationPath "source" -Force
+          if (!(Test-Path "source/AURIXOSE/aurixose/main.py")) {
+            throw "The AURIXOSE source archive was not extracted correctly."
           }
 
       - name: Set up Python
@@ -53,20 +50,27 @@ jobs:
           python-version: '3.12'
 
       - name: Compile-check application
-        run: python -m py_compile aurixose/main.py
+        shell: pwsh
+        run: |
+          Set-Location source/AURIXOSE
+          python -m py_compile aurixose/main.py
 
-      - name: Run unit tests
-        run: python -m unittest discover -s tests -v
+      - name: Run automated tests
+        shell: pwsh
+        run: |
+          Set-Location source/AURIXOSE
+          python -m unittest discover -s tests -v
 
       - name: Build standalone Windows executable
         shell: pwsh
         run: |
+          Set-Location source/AURIXOSE
           python -m pip install --upgrade pip pyinstaller
           python -m PyInstaller --noconfirm --clean --onefile --windowed --name AURIXOSE aurixose/main.py
 
       - name: Upload AURIXOSE.exe
         uses: actions/upload-artifact@v4
         with:
-          name: AURIXOSE-Windows-v1.0.0
-          path: dist/AURIXOSE.exe
+          name: AURIXOSE-Windows-v1.1.0
+          path: source/AURIXOSE/dist/AURIXOSE.exe
           if-no-files-found: error
