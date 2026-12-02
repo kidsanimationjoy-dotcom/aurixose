@@ -4,7 +4,7 @@ on:
   push:
     branches: [ main ]
     paths:
-      - 'AURIXOSE-v0.3.0-site-launcher.zip.b64'
+      - 'source-bundle/part-06.b64'
   workflow_dispatch:
 
 permissions:
@@ -17,10 +17,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Decode and extract AURIXOSE source bundle
+      - name: Reassemble and extract AURIXOSE source bundle
         shell: pwsh
         run: |
-          $encoded = (Get-Content -Raw "AURIXOSE-v0.3.0-site-launcher.zip.b64").Trim()
+          $parts = @(
+            "source-bundle/part-01.b64",
+            "source-bundle/part-02.b64",
+            "source-bundle/part-03.b64",
+            "source-bundle/part-04.b64",
+            "source-bundle/part-05.b64",
+            "source-bundle/part-06.b64"
+          )
+          $encoded = ($parts | ForEach-Object { (Get-Content -Raw $_).Trim() }) -join ""
           $bytes = [Convert]::FromBase64String($encoded)
           [IO.File]::WriteAllBytes("aurixose-source.zip", $bytes)
           Expand-Archive -Path "aurixose-source.zip" -DestinationPath "source" -Force
@@ -31,7 +39,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Compile-check source
+      - name: Compile-check application
         run: python -m py_compile aurixose/main.py
 
       - name: Run unit tests
