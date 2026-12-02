@@ -4,7 +4,7 @@ on:
   push:
     branches: [ main ]
     paths:
-      - 'release-v1.2-bundle/part-09.b64'
+      - 'release-v1.2-bundle/part-14.b64'
   workflow_dispatch:
 
 permissions:
@@ -29,9 +29,15 @@ jobs:
             "release-v1.2-bundle/part-06.b64",
             "release-v1.2-bundle/part-07.b64",
             "release-v1.2-bundle/part-08.b64",
-            "release-v1.2-bundle/part-09.b64"
+            "release-v1.2-bundle/part-09.b64",
+            "release-v1.2-bundle/part-10.b64",
+            "release-v1.2-bundle/part-11.b64",
+            "release-v1.2-bundle/part-12.b64",
+            "release-v1.2-bundle/part-13.b64",
+            "release-v1.2-bundle/part-14.b64"
           )
           $encoded = ($parts | ForEach-Object { (Get-Content -Raw $_).Trim() }) -join ""
+          if ($encoded -match '[^A-Za-z0-9+/=]') { throw "Invalid characters in source bundle encoding." }
           $bytes = [Convert]::FromBase64String($encoded)
           [IO.File]::WriteAllBytes("aurixose-v1.2.0.zip", $bytes)
           Expand-Archive -Path "aurixose-v1.2.0.zip" -DestinationPath "source" -Force
