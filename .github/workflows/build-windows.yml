@@ -53,9 +53,15 @@ jobs:
             "release-v1.3-overlay/part-04.b64",
             "release-v1.3-overlay/part-05.b64"
           )
-          $encoded = ($parts | ForEach-Object { (Get-Content -Raw $_).Trim() }) -join ""
-          if ($encoded -match '[^A-Za-z0-9+/=]') { throw "Invalid characters in v1.3 overlay encoding." }
-          $bytes = [Convert]::FromBase64String($encoded)
+          $chunks = foreach ($part in $parts) { [IO.File]::ReadAllBytes($part) }
+          $totalLength = 0
+          foreach ($chunk in $chunks) { $totalLength += $chunk.Length }
+          $bytes = New-Object byte[] $totalLength
+          $offset = 0
+          foreach ($chunk in $chunks) {
+            [Array]::Copy($chunk, 0, $bytes, $offset, $chunk.Length)
+            $offset += $chunk.Length
+          }
           [IO.File]::WriteAllBytes("aurixose-v1.3-overlay.zip", $bytes)
           Expand-Archive -Path "aurixose-v1.3-overlay.zip" -DestinationPath "overlay" -Force
           if (!(Test-Path "overlay/main.patch") -or !(Test-Path "overlay/aurixose/automation.py")) {
