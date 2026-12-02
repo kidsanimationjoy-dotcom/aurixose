@@ -4,7 +4,7 @@ on:
   push:
     branches: [ main ]
     paths:
-      - 'source-bundle/part-06.b64'
+      - 'release-bundle/part-04.b64'
   workflow_dispatch:
 
 permissions:
@@ -17,22 +17,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Reassemble and extract AURIXOSE source bundle
+      - name: Reassemble and extract tested source
         shell: pwsh
         run: |
           $parts = @(
-            "source-bundle/part-01.b64",
-            "source-bundle/part-02.b64",
-            "source-bundle/part-03.b64",
-            "source-bundle/part-04.b64",
-            "source-bundle/part-05.b64",
-            "source-bundle/part-06.b64"
+            "release-bundle/part-01.b64",
+            "release-bundle/part-02.b64",
+            "release-bundle/part-03.b64",
+            "release-bundle/part-04.b64"
           )
           $encoded = ($parts | ForEach-Object { (Get-Content -Raw $_).Trim() }) -join ""
           $bytes = [Convert]::FromBase64String($encoded)
           [IO.File]::WriteAllBytes("aurixose-source.zip", $bytes)
           Expand-Archive -Path "aurixose-source.zip" -DestinationPath "source" -Force
-          Copy-Item -Path "source/AURIXOSE/*" -Destination "." -Recurse -Force
+          Get-ChildItem -Path "source/AURIXOSE" -Force | Where-Object { $_.Name -ne ".github" } | Copy-Item -Destination "." -Recurse -Force
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -54,6 +52,6 @@ jobs:
       - name: Upload AURIXOSE.exe
         uses: actions/upload-artifact@v4
         with:
-          name: AURIXOSE-Windows-v0.3.0
+          name: AURIXOSE-Windows-v1.0.0
           path: dist/AURIXOSE.exe
           if-no-files-found: error
