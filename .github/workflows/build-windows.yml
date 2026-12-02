@@ -87,3 +87,4 @@ jobs:
           name: AURIXOSE-Windows-v1.3.0
           path: source/AURIXOSE/dist/AURIXOSE.exe
           if-no-files-found: error
+
