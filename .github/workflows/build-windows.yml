@@ -4,7 +4,8 @@ on:
   push:
     branches: [ main ]
     paths:
-      - 'release-v1.2-bundle/part-14.b64'
+      - 'release-v1.3-bundle/part-*.b64'
+      - '.github/workflows/build-windows.yml'
   workflow_dispatch:
 
 permissions:
@@ -17,32 +18,30 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Reassemble v1.2.0 source archive
+      - name: Reassemble v1.3.0 source archive
         shell: pwsh
         run: |
           $parts = @(
-            "release-v1.2-bundle/part-01.b64",
-            "release-v1.2-bundle/part-02.b64",
-            "release-v1.2-bundle/part-03.b64",
-            "release-v1.2-bundle/part-04.b64",
-            "release-v1.2-bundle/part-05.b64",
-            "release-v1.2-bundle/part-06.b64",
-            "release-v1.2-bundle/part-07.b64",
-            "release-v1.2-bundle/part-08.b64",
-            "release-v1.2-bundle/part-09.b64",
-            "release-v1.2-bundle/part-10.b64",
-            "release-v1.2-bundle/part-11.b64",
-            "release-v1.2-bundle/part-12.b64",
-            "release-v1.2-bundle/part-13.b64",
-            "release-v1.2-bundle/part-14.b64"
+            "release-v1.3-bundle/part-01.b64",
+            "release-v1.3-bundle/part-02.b64",
+            "release-v1.3-bundle/part-03.b64",
+            "release-v1.3-bundle/part-04.b64",
+            "release-v1.3-bundle/part-05.b64",
+            "release-v1.3-bundle/part-06.b64",
+            "release-v1.3-bundle/part-07.b64",
+            "release-v1.3-bundle/part-08.b64",
+            "release-v1.3-bundle/part-09.b64",
+            "release-v1.3-bundle/part-10.b64",
+            "release-v1.3-bundle/part-11.b64",
+            "release-v1.3-bundle/part-12.b64"
           )
           $encoded = ($parts | ForEach-Object { (Get-Content -Raw $_).Trim() }) -join ""
           if ($encoded -match '[^A-Za-z0-9+/=]') { throw "Invalid characters in source bundle encoding." }
           $bytes = [Convert]::FromBase64String($encoded)
-          [IO.File]::WriteAllBytes("aurixose-v1.2.0.zip", $bytes)
-          Expand-Archive -Path "aurixose-v1.2.0.zip" -DestinationPath "source" -Force
-          if (!(Test-Path "source/AURIXOSE/aurixose/main.py")) {
-            throw "The AURIXOSE source archive was not extracted correctly."
+          [IO.File]::WriteAllBytes("aurixose-v1.3.0.zip", $bytes)
+          Expand-Archive -Path "aurixose-v1.3.0.zip" -DestinationPath "source" -Force
+          if (!(Test-Path "source/AURIXOSE/aurixose/main.py") -or !(Test-Path "source/AURIXOSE/aurixose/automation.py")) {
+            throw "The AURIXOSE v1.3 source archive did not extract correctly."
           }
 
       - name: Set up Python
@@ -50,11 +49,18 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Install build dependencies
+        shell: pwsh
+        run: |
+          Set-Location source/AURIXOSE
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
       - name: Compile-check application
         shell: pwsh
         run: |
           Set-Location source/AURIXOSE
-          python -m py_compile aurixose/main.py
+          python -m py_compile aurixose/main.py aurixose/automation.py
 
       - name: Run automated tests
         shell: pwsh
@@ -66,19 +72,18 @@ jobs:
         shell: pwsh
         run: |
           Set-Location source/AURIXOSE
-          python -m pip install --upgrade pip pyinstaller
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --name AURIXOSE aurixose/main.py
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name AURIXOSE --paths . --collect-all playwright --collect-all greenlet --collect-all pyee aurixose/main.py
 
-      - name: Upload source archive for the next development pass
+      - name: Upload source archive
         uses: actions/upload-artifact@v4
         with:
-          name: AURIXOSE-v1.2.0-source
-          path: aurixose-v1.2.0.zip
+          name: AURIXOSE-v1.3.0-source
+          path: aurixose-v1.3.0.zip
           if-no-files-found: error
 
-      - name: Upload AURIXOSE.exe
+      - name: Upload Windows executable
         uses: actions/upload-artifact@v4
         with:
-          name: AURIXOSE-Windows-v1.2.0
+          name: AURIXOSE-Windows-v1.3.0
           path: source/AURIXOSE/dist/AURIXOSE.exe
           if-no-files-found: error
