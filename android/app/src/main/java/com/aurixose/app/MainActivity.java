@@ -384,6 +384,7 @@ public class MainActivity extends Activity {
                     }
                 }
 
+                final int rulesCount = deterministicMatches;
                 if (localArrowModel.isLoaded() && aiCandidates.length() > 0) {
                     final JSONArray originalFields = fields;
                     final JSONArray deterministic = suggestions;
@@ -397,19 +398,19 @@ public class MainActivity extends Activity {
                             JSONArray combined = mergeSuggestions(deterministic, aiSuggestions);
                             runOnUiThread(() -> showArrowAnalysis(
                                     originalFields == null ? 0 : originalFields.length(),
-                                    combined, deterministicMatches, aiSuggestions.length(),
+                                    combined, rulesCount, aiSuggestions.length(),
                                     baseReport));
                         } catch (Exception failure) {
                             runOnUiThread(() -> {
                                 toast("Local Arrow AI could not analyse this page. Rule-based results are still available.");
                                 showArrowAnalysis(fields == null ? 0 : fields.length(),
-                                        deterministic, deterministicMatches, 0, baseReport);
+                                        deterministic, rulesCount, 0, baseReport);
                             });
                         }
                     });
                 } else {
                     showArrowAnalysis(fields == null ? 0 : fields.length(),
-                            suggestions, deterministicMatches, 0, report.toString());
+                            suggestions, rulesCount, 0, report.toString());
                 }
             } catch (Exception e) {
                 toast("Could not analyse this page. Try again.");
