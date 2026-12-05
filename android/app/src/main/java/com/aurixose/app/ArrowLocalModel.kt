@@ -53,7 +53,7 @@ class ArrowLocalModel {
             ConversationConfig(systemInstruction = systemInstruction)
         )
         try {
-            return activeConversation.sendMessage(prompt).toString()
+            return activeEngine.createConversation(\n            ConversationConfig(systemInstruction = systemInstruction)\n        ).use { conversation ->\n            conversation.sendMessage(prompt).text\n        }
         } finally {
             try { activeConversation.close() } catch (_: Throwable) {}
         }
