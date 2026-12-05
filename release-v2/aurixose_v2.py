@@ -117,21 +117,20 @@ class App:
         self.status.set(f"Opened {len(chosen)} selected site(s); connect to scan.")
 
     def connect(self):
-        def work():
-            try:
-                from playwright.sync_api import sync_playwright
-                if not hasattr(self,"pw"): self.pw=sync_playwright().start()
-                self.browser=self.pw.chromium.connect_over_cdp(f"http://127.0.0.1:{EDGE_PORT}")
-                self.pages=[]
-                for context in self.browser.contexts:
-                    for page in context.pages:
-                        self.pages.append(page)
-                        try: page.evaluate(POINTER_JS)
-                        except Exception: pass
-                self.root.after(0,lambda:self.status.set(f"Connected • {len(self.pages)} open tab(s)"))
-                self.root.after(0,self.scan)
-            except Exception as e:self.root.after(0,lambda:messagebox.showerror(APP,f"Could not connect to Edge. Open selected sites first.\n{e}"))
-        threading.Thread(target=work,daemon=True).start()
+        try:
+            from playwright.sync_api import sync_playwright
+            if not hasattr(self,"pw"): self.pw=sync_playwright().start()
+            self.browser=self.pw.chromium.connect_over_cdp(f"http://127.0.0.1:{EDGE_PORT}")
+            self.pages=[]
+            for context in self.browser.contexts:
+                for page in context.pages:
+                    self.pages.append(page)
+                    try: page.evaluate(POINTER_JS)
+                    except Exception: pass
+            self.status.set(f"Connected • {len(self.pages)} open tab(s)")
+            self.scan()
+        except Exception as e:
+            messagebox.showerror(APP,f"Could not connect to Edge. Open selected sites first.\\n{e}")
 
     def scan(self):
         if not self.browser: messagebox.showinfo(APP,"Connect to the Edge browser first.");return
