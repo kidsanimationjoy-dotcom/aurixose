@@ -2,7 +2,7 @@ name: Build AURIXOSE Windows EXE
 
 on:
   push:
-    branches: [ main, aurixose-v1.4-original-ui-fixed, aurixose-v1.5-ai-arrow-agent, aurixose-v1.6-local-arrow-brain ]
+    branches: [ main, aurixose-v1.4-original-ui-fixed, aurixose-v1.5-ai-arrow-agent, aurixose-v1.6-local-arrow-brain, aurixose-v1.7-native-desktop-arrow ]
   workflow_dispatch:
 
 permissions:
@@ -126,6 +126,12 @@ jobs:
           Copy-Item "release-v1.5-agent/test_agent_brain.py" "source/AURIXOSE/tests/test_agent_brain.py" -Force
           Copy-Item "release-v1.5-agent/test_agent_integration.py" "source/AURIXOSE/tests/test_agent_integration.py" -Force
 
+      - name: Apply v1.7 native desktop Arrow pointer
+        shell: pwsh
+        run: |
+          python "release-v1.7-desktop-arrow/apply_v17.py"
+          Copy-Item "release-v1.7-desktop-arrow/test_desktop_cursor_v17.py" "source/AURIXOSE/tests/test_desktop_cursor_v17.py" -Force
+
       - name: Compile-check application
         shell: pwsh
         run: |
@@ -151,12 +157,18 @@ jobs:
       - name: Package source archive
         shell: pwsh
         run: |
-          Compress-Archive -Path "source/AURIXOSE/*" -DestinationPath "AURIXOSE-v1.6.0-source.zip" -Force
+          New-Item -ItemType Directory -Path "AURIXOSE-Source" -Force | Out-Null
+          Copy-Item "source/AURIXOSE/aurixose" "AURIXOSE-Source/aurixose" -Recurse -Force
+          Copy-Item "source/AURIXOSE/tests" "AURIXOSE-Source/tests" -Recurse -Force
+          foreach ($file in @("README.md", "requirements.txt", "VERSION.txt", "AURIXOSE.spec", "build_windows_exe.bat")) {
+            if (Test-Path "source/AURIXOSE/$file") { Copy-Item "source/AURIXOSE/$file" "AURIXOSE-Source/$file" -Force }
+          }
+          Compress-Archive -Path "AURIXOSE-Source/*" -DestinationPath "AURIXOSE-v1.7.0-source.zip" -Force
 
       - name: Upload Windows executable
         uses: actions/upload-artifact@v4
         with:
-          name: AURIXOSE-Windows-v1.6.0
+          name: AURIXOSE-Windows-v1.7.0
           path: source/AURIXOSE/dist/AURIXOSE.exe
           if-no-files-found: error
 
@@ -166,7 +178,7 @@ jobs:
           New-Item -ItemType Directory -Path "AURIXOSE-Windows-Package" -Force | Out-Null
           Copy-Item "source/AURIXOSE/dist/AURIXOSE.exe" "AURIXOSE-Windows-Package/AURIXOSE.exe" -Force
           Set-Content -Path "AURIXOSE-Windows-Package/README-FIRST.txt" -Value @(
-            "AURIXOSE v1.6.0 — original interface preserved",
+            "AURIXOSE v1.7.0 — original interface preserved",
             "",
             "1. Extract this ZIP into a normal folder.",
             "2. Double-click AURIXOSE.exe.",
@@ -179,20 +191,20 @@ jobs:
             "Microsoft Edge must be installed.",
             "This build is unsigned; Windows may show a SmartScreen warning. Do not disable antivirus or Windows security."
           )
-          Compress-Archive -Path "AURIXOSE-Windows-Package/*" -DestinationPath "AURIXOSE-v1.6.0-Windows-Package.zip" -Force
+          Compress-Archive -Path "AURIXOSE-Windows-Package/*" -DestinationPath "AURIXOSE-v1.7.0-Windows-Package.zip" -Force
 
       - name: Upload Windows package ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: AURIXOSE-Windows-v1.6.0-Package
-          path: AURIXOSE-v1.6.0-Windows-Package.zip
+          name: AURIXOSE-Windows-v1.7.0-Package
+          path: AURIXOSE-v1.7.0-Windows-Package.zip
           if-no-files-found: error
 
       - name: Upload source archive
         uses: actions/upload-artifact@v4
         with:
-          name: AURIXOSE-v1.6.0-source
-          path: AURIXOSE-v1.6.0-source.zip
+          name: AURIXOSE-v1.7.0-source
+          path: AURIXOSE-v1.7.0-source.zip
           if-no-files-found: error
 
       - name: Publish Windows package as GitHub release
@@ -200,16 +212,16 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          tag_name: v1.6.0
+          tag_name: v1.7.0
           target_commitish: main
-          name: AURIXOSE v1.6.0
+          name: AURIXOSE v1.7.0
           make_latest: true
           fail_on_unmatched_files: true
-          files: AURIXOSE-v1.6.0-Windows-Package.zip
+          files: AURIXOSE-v1.7.0-Windows-Package.zip
           body: |
-            AURIXOSE v1.6.0 — Windows x64
+            AURIXOSE v1.7.0 — Windows x64
 
-            Original desktop interface preserved, with the v1.5 AI Arrow Agent and manual-only submission.
+            Original desktop interface preserved, with local AI Arrow assistance, native Windows pointer movement, and manual-only submission.
 
             Install:
             1. Download and extract the Windows package ZIP.
