@@ -2,7 +2,7 @@ name: Build AURIXOSE Android APK
 
 on:
   push:
-    branches: [main, aurixose-v1.8-arrow-batch-ai-android]
+    branches: [main, aurixose-v1.8-arrow-batch-ai-android, aurixose-v1.9-local-ai-virtual-cursor]
     paths:
       - "android/**"
       - ".github/workflows/build-android.yml"
@@ -45,24 +45,24 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: AURIXOSE-Android-v1.8.0
+          name: AURIXOSE-Android-v1.9.0
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
       
-      - name: Publish Android debug APK to v1.8.0 release
+      - name: Publish Android debug APK to v1.9.0 release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          tag_name: v1.8.0
+          tag_name: v1.9.0
           target_commitish: main
-          name: AURIXOSE v1.8.0
+          name: AURIXOSE v1.9.0
           fail_on_unmatched_files: true
           files: android/app/build/outputs/apk/debug/app-debug.apk
           body: |
-            AURIXOSE v1.8.0 — Windows desktop and Android companion.
+            AURIXOSE v1.9.0 — Windows desktop and Android companion.
 
             The Android APK is an unsigned debug build for testing. It is not a Play Store release.
-            Android uses a local rules-based Arrow assistant, encrypted local data and manual review.
+            Android includes an optional on-device LiteRT-LM Arrow classifier, a browser-contained software cursor, encrypted local data and manual review.
             Desktop and Android do not sync records. Survey submission remains manual.
