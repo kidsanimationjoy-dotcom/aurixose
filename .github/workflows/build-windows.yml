@@ -82,13 +82,16 @@ jobs:
           Copy-Item "..\..\overlay\aurixose\automation.py" "aurixose/automation.py" -Force
           Set-Content -Path "VERSION.txt" -Value "1.4.0" -Encoding utf8
           Set-Content -Path "requirements.txt" -Value "playwright==1.56.0" -Encoding utf8
-          $encoded = (Get-Content -Raw "..\..\release-v2\original-ui-upgrade.zip.b64").Trim()
+          $repoRoot = $env:GITHUB_WORKSPACE
+          $encoded = (Get-Content -Raw (Join-Path $repoRoot "release-v2\original-ui-upgrade.zip.b64")).Trim()
           if ($encoded -match '[^A-Za-z0-9+/=]') { throw "Invalid original UI source bundle encoding." }
-          [IO.File]::WriteAllBytes("..\..\release-v2\original-ui-upgrade.zip", [Convert]::FromBase64String($encoded))
-          Expand-Archive -Path "..\..\release-v2\original-ui-upgrade.zip" -DestinationPath "..\..\original-ui-upgrade" -Force
-          Copy-Item "..\..\original-ui-upgrade\aurixose\main.py" "aurixose\main.py" -Force
-          Copy-Item "..\..\original-ui-upgrade\aurixose\automation.py" "aurixose\automation.py" -Force
-          Copy-Item "..\..\original-ui-upgrade\tests\test_automation.py" "tests\test_automation.py" -Force
+          $sourceZip = Join-Path $env:RUNNER_TEMP "original-ui-upgrade.zip"
+          $sourceDir = Join-Path $env:RUNNER_TEMP "original-ui-upgrade"
+          [IO.File]::WriteAllBytes($sourceZip, [Convert]::FromBase64String($encoded))
+          Expand-Archive -Path $sourceZip -DestinationPath $sourceDir -Force
+          Copy-Item (Join-Path $sourceDir "aurixose\main.py") "aurixose\main.py" -Force
+          Copy-Item (Join-Path $sourceDir "aurixose\automation.py") "aurixose\automation.py" -Force
+          Copy-Item (Join-Path $sourceDir "tests\test_automation.py") "tests\test_automation.py" -Force
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pyinstaller
           Pop-Location
