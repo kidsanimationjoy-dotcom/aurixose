@@ -221,7 +221,7 @@ jobs:
           body: |
             AURIXOSE v1.7.0 — Windows x64
 
-            Original desktop interface preserved, with the v1.5 AI Arrow Agent and manual-only submission.
+            Original desktop interface preserved, with local AI Arrow assistance, native Windows pointer movement, and manual-only submission.
 
             Install:
             1. Download and extract the Windows package ZIP.
