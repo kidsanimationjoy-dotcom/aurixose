@@ -73,6 +73,8 @@ final class LocalStore {
             data.put("vpn", new JSONArray());
             data.put("activity", new JSONArray());
             data.put("customSites", new JSONArray());
+            data.put("tabs", new JSONArray());
+            data.put("activeTabUrl", "");
             data.put("usdNgnRate", 0);
             data.put("sites", defaultSites());
         } catch (Exception ignored) { }
