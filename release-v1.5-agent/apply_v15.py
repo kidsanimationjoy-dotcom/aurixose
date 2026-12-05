@@ -5,7 +5,7 @@ def rep(path,old,new):
  if old not in s: raise SystemExit("Missing patch anchor: "+path+" :: "+old[:70])
  p.write_text(s.replace(old,new,1),encoding="utf-8")
 
-(root/"aurixose/agent_brain.py").write_text(Path("release-v1.5-agent/agent_brain.py").read_text(encoding="utf-8"),encoding="utf-8")
+(root/"aurixose/agent_brain.py").write_text(Path("release-v1.5-agent/aurixose/agent_brain.py").read_text(encoding="utf-8"),encoding="utf-8")
 rep("aurixose/automation.py","from urllib.parse import urlparse\n","from urllib.parse import urlparse\n\nfrom .agent_brain import ArrowAgentBrain\n")
 rep("aurixose/automation.py","        self._queue_pause = threading.Event()\n","        self._queue_pause = threading.Event()\n        self._agent_brain = ArrowAgentBrain()\n")
 rep("aurixose/automation.py",'    def read_questions(self):\n        self.start(); self._commands.put(("read_questions", None))\n','    def read_questions(self):\n        self.start(); self._commands.put(("read_questions", None))\n\n    def analyze_current_page(self, profile: dict[str, str]):\n        self.start(); self._commands.put(("analyze_page", dict(profile)))\n\n    def apply_agent_profile(self, profile: dict[str, str]):\n        self.start(); self._commands.put(("agent_fill", dict(profile)))\n')
