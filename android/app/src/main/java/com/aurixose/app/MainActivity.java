@@ -2,6 +2,7 @@ package com.aurixose.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.ProgressDialog;
 import android.app.DatePickerDialog;
 import android.content.Intent;
 import android.graphics.Color;
@@ -39,6 +40,9 @@ import java.nio.charset.StandardCharsets;
 import java.text.DecimalFormat;
 import java.util.Calendar;
 import java.util.Locale;
+import java.io.File;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     private static final int BG = Color.rgb(9, 13, 28);
@@ -60,6 +64,8 @@ public class MainActivity extends Activity {
     private String currentSiteUrl = "";
     private JSONArray lastSuggestions = new JSONArray();
     private final DecimalFormat money = new DecimalFormat("#,##0.00");
+    private final ArrowLocalModel localArrowModel = new ArrowLocalModel();
+    private final ExecutorService arrowWorker = Executors.newSingleThreadExecutor();
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -282,7 +288,10 @@ public class MainActivity extends Activity {
     private void showBrowser() {
         heading(currentSiteName, "Signed-in sessions belong to you. Review every page and suggestion.");
         showTabStrip();
-        action("Analyse page with Arrow", () -> analysePage(), PURPLE);
+        action("Arrow cursor: previous field", () -> moveVirtualArrow(ArrowVirtualCursor.PREVIOUS_JS, "Previous field"), PANEL);
+        action("Arrow cursor: next field", () -> moveVirtualArrow(ArrowVirtualCursor.NEXT_JS, "Next field"), PANEL);
+        action("Focus highlighted field", () -> moveVirtualArrow(ArrowVirtualCursor.FOCUS_JS, "Focus field"), PURPLE);
+        action("Analyse page with Arrow", () -> analysePage(), GREEN);
         action("Back to site directory", () -> { screen = "Sites"; render(); }, PANEL);
         if (browser == null) {
             browser = new WebView(this);
@@ -305,6 +314,10 @@ public class MainActivity extends Activity {
                     if (Build.VERSION.SDK_INT >= 27) response.backToSafety(true);
                     else super.onSafeBrowsingHit(view, request, threatType, response);
                 }
+                @Override public void onPageFinished(WebView view, String url) {
+                    super.onPageFinished(view, url);
+                    view.evaluateJavascript(ArrowVirtualCursor.INIT_JS, null);
+                }
             });
             browser.loadUrl(currentSiteUrl);
         } else if (!currentSiteUrl.equals(browser.getUrl())) {
@@ -323,49 +336,232 @@ public class MainActivity extends Activity {
         if (browser == null) { toast("Open a site first."); return; }
         String js = "(function(){const body=(document.body?.innerText||'').slice(0,20000);"
             + "const low=body.toLowerCase();if(/captcha|recaptcha|hcaptcha|verify you are human|security challenge/.test(low))return JSON.stringify({blocked:true,reason:'Verification challenge detected. Arrow stopped.'});"
-            + "const vis=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden'&&!e.disabled;};"
+            + "const vis=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e),t=(e.type||'').toLowerCase();"
+            + "return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden'&&!e.disabled"
+            + "&&!['hidden','password','submit','button','reset','file','image'].includes(t);};"
             + "const es=Array.from(document.querySelectorAll('input,select,textarea')).filter(vis).slice(0,120);"
             + "return JSON.stringify({blocked:false,fields:es.map((e,i)=>{const g=e.closest('fieldset,[data-question],.question,.survey-question,[role=group]');"
             + "const labels=Array.from(e.labels||[]).map(x=>x.innerText||'').join(' ');"
-            + "const q=[g?.querySelector('legend')?.innerText||'',labels,e.getAttribute('aria-label')||'',e.placeholder||'',e.name||''].filter(Boolean).join(' ').replace(/\\s+/g,' ').trim();"
-            + "const c=(g?.innerText||e.parentElement?.innerText||'').replace(/\\s+/g,' ').trim().slice(0,800);"
+            + "const q=[g?.querySelector('legend')?.innerText||'',labels,e.getAttribute('aria-label')||'',e.placeholder||'',e.name||''].filter(Boolean).join(' ').replace(/\\\\s+/g,' ').trim();"
+            + "const c=(g?.innerText||e.parentElement?.innerText||'').replace(/\\\\s+/g,' ').trim().slice(0,800);"
             + "const options=e.tagName==='SELECT'?Array.from(e.options).map(o=>o.text||'').filter(Boolean):[];"
             + "return {index:i,label:q||('Field '+(i+1)),context:c,options:options};})});})()";
         browser.evaluateJavascript(js, raw -> {
             try {
                 Object parsed = new JSONTokener(raw).nextValue();
                 JSONObject result = parsed instanceof String ? new JSONObject((String) parsed) : (JSONObject) parsed;
-                if (result.optBoolean("blocked")) { toast(result.optString("reason")); log("Arrow stopped at verification."); return; }
+                if (result.optBoolean("blocked")) {
+                    lastSuggestions = new JSONArray();
+                    toast(result.optString("reason"));
+                    log("Arrow stopped at verification.");
+                    return;
+                }
                 JSONArray fields = result.optJSONArray("fields");
                 JSONObject profile = data.optJSONObject("profile");
                 JSONArray suggestions = new JSONArray();
+                JSONArray aiCandidates = new JSONArray();
                 StringBuilder report = new StringBuilder();
-                int matches = 0;
-                for (int i=0; fields != null && i<fields.length(); i++) {
+                int deterministicMatches = 0;
+                for (int i = 0; fields != null && i < fields.length(); i++) {
                     JSONObject field = fields.optJSONObject(i);
+                    if (field == null) continue;
                     ArrowClassifier.Result decision = ArrowClassifier.classify(
-                        field.optString("label"), field.optString("context"), profile);
-                    report.append("Field ").append(i+1).append(": ").append(decision.category)
-                          .append(" — ").append(decision.reason).append("\n");
+                            field.optString("label"), field.optString("context"), profile);
+                    report.append("Field ").append(i + 1).append(": ").append(decision.category)
+                            .append(" — ").append(decision.reason).append("\\n");
                     if ("factual_profile".equals(decision.category)) {
                         JSONObject suggestion = new JSONObject();
-                        suggestion.put("index", field.optInt("index"));
+                        suggestion.put("index", field.optInt("index", i));
                         suggestion.put("label", field.optString("label"));
                         suggestion.put("value", decision.value);
+                        suggestion.put("profile_key", decision.key);
+                        suggestion.put("source", "rules");
                         suggestions.put(suggestion);
-                        report.append("  Suggested value: ").append(decision.value).append("\n");
-                        matches++;
+                        deterministicMatches++;
+                    } else if ("unknown".equals(decision.category) ||
+                            "factual_profile_missing".equals(decision.category)) {
+                        aiCandidates.put(field);
                     }
                 }
-                lastSuggestions = suggestions;
-                String message = "Analysed " + (fields == null ? 0 : fields.length()) +
-                        " visible fields. Factual matches: " + matches + ".\n\n" + report;
-                AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle("Arrow analysis")
-                        .setMessage(message).setPositiveButton("Done", null);
-                if (matches > 0) dialog.setNeutralButton("Review & fill matches", (d,w) -> confirmFill());
-                dialog.show();
-                log("Arrow analysed visible page fields; " + matches + " factual match(es).");
-            } catch (Exception e) { toast("Could not analyse this page. Try again."); }
+
+                if (localArrowModel.isLoaded() && aiCandidates.length() > 0) {
+                    final JSONArray originalFields = fields;
+                    final JSONArray deterministic = suggestions;
+                    final String baseReport = report.toString();
+                    arrowWorker.execute(() -> {
+                        try {
+                            String prompt = ArrowModelResponseParser.buildPrompt(aiCandidates, profile);
+                            String answer = localArrowModel.classify(prompt);
+                            JSONArray aiSuggestions = ArrowModelResponseParser.parseSuggestions(
+                                    answer, aiCandidates, profile);
+                            JSONArray combined = mergeSuggestions(deterministic, aiSuggestions);
+                            runOnUiThread(() -> showArrowAnalysis(
+                                    originalFields == null ? 0 : originalFields.length(),
+                                    combined, deterministicMatches, aiSuggestions.length(),
+                                    baseReport));
+                        } catch (Exception failure) {
+                            runOnUiThread(() -> {
+                                toast("Local Arrow AI could not analyse this page. Rule-based results are still available.");
+                                showArrowAnalysis(fields == null ? 0 : fields.length(),
+                                        deterministic, deterministicMatches, 0, baseReport);
+                            });
+                        }
+                    });
+                } else {
+                    showArrowAnalysis(fields == null ? 0 : fields.length(),
+                            suggestions, deterministicMatches, 0, report.toString());
+                }
+            } catch (Exception e) {
+                toast("Could not analyse this page. Try again.");
+            }
+        });
+    }
+
+    private JSONArray mergeSuggestions(JSONArray first, JSONArray second) {
+        JSONArray merged = new JSONArray();
+        java.util.HashSet<Integer> seen = new java.util.HashSet<>();
+        for (int i = 0; first != null && i < first.length(); i++) {
+            JSONObject row = first.optJSONObject(i);
+            if (row == null) continue;
+            int index = row.optInt("index", -1);
+            if (index >= 0 && seen.add(index)) merged.put(row);
+        }
+        for (int i = 0; second != null && i < second.length(); i++) {
+            JSONObject row = second.optJSONObject(i);
+            if (row == null) continue;
+            int index = row.optInt("index", -1);
+            if (index >= 0 && seen.add(index)) merged.put(row);
+        }
+        return merged;
+    }
+
+    private void showArrowAnalysis(int fieldCount, JSONArray suggestions,
+                                   int deterministicMatches, int aiMatches, String report) {
+        lastSuggestions = suggestions == null ? new JSONArray() : suggestions;
+        StringBuilder message = new StringBuilder();
+        message.append("Analysed ").append(fieldCount).append(" visible fields.\\n")
+                .append("Factual profile matches: ").append(lastSuggestions.length()).append("\\n")
+                .append("Built-in matches: ").append(deterministicMatches)
+                .append(" • Local AI matches: ").append(aiMatches).append("\\n\\n")
+                .append(report == null ? "" : report);
+        for (int i = 0; i < lastSuggestions.length(); i++) {
+            JSONObject row = lastSuggestions.optJSONObject(i);
+            if (row != null) {
+                message.append("\\nSuggested: ").append(row.optString("label"))
+                        .append(" → ").append(row.optString("value"))
+                        .append(" [").append(row.optString("source", "rules")).append("]");
+            }
+        }
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                .setTitle("Arrow analysis")
+                .setMessage(message.toString())
+                .setPositiveButton("Done", null);
+        if (lastSuggestions.length() > 0) {
+            dialog.setNeutralButton("Review & fill matches", (d, w) -> confirmFill());
+        }
+        dialog.show();
+        log("Arrow analysed visible page fields; built-in " + deterministicMatches +
+                ", local AI " + aiMatches + " factual match(es).");
+    }
+
+    private void moveVirtualArrow(String javascript, String actionName) {
+        if (browser == null) {
+            toast("Open a survey page first.");
+            return;
+        }
+        browser.evaluateJavascript(ArrowVirtualCursor.INIT_JS, ignored ->
+                browser.evaluateJavascript(javascript, result -> {
+                    if (result == null || result.contains("not-ready") || result.contains("no-visible-fields")) {
+                        toast("No visible form field is available for the Arrow cursor.");
+                    } else if (result.contains("focused")) {
+                        toast("Highlighted field focused. No answer was entered.");
+                    } else {
+                        toast("Arrow cursor: " + actionName + " (" + result.replace("\\\"", "") + ")");
+                    }
+                }));
+    }
+
+    private void manageLocalArrowModel() {
+        if (ArrowModelInstaller.isInstalled(this)) {
+            loadLocalArrowModel();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Download on-device Arrow AI?")
+                .setMessage("This optional model is approximately 143 MB. It is downloaded over HTTPS and stored in AURIXOSE's private app storage. Its analysis runs on this phone; no profile values are sent to a cloud service. You can continue using built-in Arrow rules without it.")
+                .setNegativeButton("Not now", null)
+                .setPositiveButton("Download model", (dialog, which) -> downloadLocalArrowModel())
+                .show();
+    }
+
+    private void downloadLocalArrowModel() {
+        android.os.StatFs stat = new android.os.StatFs(getFilesDir().getAbsolutePath());
+        long available = stat.getAvailableBytes();
+        if (available < 200L * 1024L * 1024L) {
+            toast("At least 200 MB of free device storage is recommended for the model.");
+            return;
+        }
+        ProgressDialog progress = new ProgressDialog(this);
+        progress.setTitle("Downloading Arrow AI");
+        progress.setMessage("Preparing on-device model...");
+        progress.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
+        progress.setMax(100);
+        progress.setProgress(0);
+        progress.setCancelable(false);
+        progress.show();
+
+        new Thread(() -> {
+            try {
+                File file = ArrowModelInstaller.download(this, (downloaded, total) -> {
+                    int percent = total > 0 ? (int) Math.min(100, downloaded * 100L / total) : 0;
+                    runOnUiThread(() -> {
+                        progress.setProgress(percent);
+                        progress.setMessage("Downloaded " + (downloaded / (1024 * 1024)) +
+                                " MB of " + (total > 0 ? total / (1024 * 1024) : 143) + " MB");
+                    });
+                });
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    new AlertDialog.Builder(this)
+                            .setTitle("Arrow AI downloaded")
+                            .setMessage("The model is saved locally. Load it now? Loading may take several seconds and uses device memory.")
+                            .setNegativeButton("Later", null)
+                            .setPositiveButton("Load model", (d, w) -> loadLocalArrowModel())
+                            .show();
+                });
+            } catch (Exception failure) {
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    toast("Model download failed: " + failure.getMessage());
+                });
+            }
+        }, "AURIXOSE-Model-Download").start();
+    }
+
+    private void loadLocalArrowModel() {
+        if (!ArrowModelInstaller.isInstalled(this)) {
+            toast("Download the optional on-device Arrow model first.");
+            return;
+        }
+        ProgressDialog progress = new ProgressDialog(this);
+        progress.setTitle("Loading local Arrow AI");
+        progress.setMessage("Preparing the model on this device...");
+        progress.setCancelable(false);
+        progress.show();
+        arrowWorker.execute(() -> {
+            try {
+                localArrowModel.initialize(ArrowModelInstaller.modelFile(this).getAbsolutePath(),
+                        getCacheDir().getAbsolutePath());
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    toast("Local Arrow AI is loaded. Questions are analysed on this phone.");
+                });
+            } catch (Exception failure) {
+                runOnUiThread(() -> {
+                    progress.dismiss();
+                    toast("Could not load local model. Built-in Arrow rules remain available.");
+                });
+            }
         });
     }
 
@@ -401,10 +597,19 @@ public class MainActivity extends Activity {
     }
 
     private void showArrow() {
-        heading("Arrow Assist", "On-page field analysis with user-confirmed factual suggestions.");
-        card("How it works", "Arrow reads visible labels, nearby question wording and select choices. It only suggests values saved in your encrypted local profile.");
-        card("What stays yours", "Opinions, preferences, personal experiences, consent, free-text and identity checks are never answered for you.");
-        action("Open current browser page", () -> { if (browser == null) { screen="Sites"; render(); } else { screen="Browser"; render(); } }, PURPLE);
+        heading("Arrow Assist", "A separate software cursor and optional on-device AI.");
+        card("Software cursor", "Arrow has its own highlighted pointer inside the browser. It can move between visible fields and focus one without moving your phone's system pointer, clicking, typing or submitting.");
+        card("Local AI", localArrowModel.isLoaded()
+                ? "On-device model loaded. Question context is processed locally; profile values stay private."
+                : (ArrowModelInstaller.isInstalled(this)
+                    ? "The model is downloaded to this phone but is not loaded yet."
+                    : "Optional SmolLM2 model is not installed. Built-in factual matching still works."));
+        card("Limits", "No model can guarantee understanding every question. Uncertain, personal-opinion, consent, verification and eligibility questions remain yours.");
+        action("Download / load on-device AI model", () -> manageLocalArrowModel(), PURPLE);
+        action("Open current browser page", () -> { if (browser == null) { screen="Sites"; render(); } else { screen="Browser"; render(); } }, PANEL);
+        action("Arrow cursor: previous field", () -> { screen="Browser"; render(); body.postDelayed(() -> moveVirtualArrow(ArrowVirtualCursor.PREVIOUS_JS, "Previous field"), 250); }, PANEL);
+        action("Arrow cursor: next field", () -> { screen="Browser"; render(); body.postDelayed(() -> moveVirtualArrow(ArrowVirtualCursor.NEXT_JS, "Next field"), 250); }, PANEL);
+        action("Focus highlighted field", () -> { screen="Browser"; render(); body.postDelayed(() -> moveVirtualArrow(ArrowVirtualCursor.FOCUS_JS, "Focus field"), 250); }, PANEL);
         action("Analyse current page", () -> { if (browser == null) { toast("Open a site first."); screen="Sites"; render(); } else { screen="Browser"; render(); body.postDelayed(this::analysePage, 300); } }, GREEN);
     }
 
