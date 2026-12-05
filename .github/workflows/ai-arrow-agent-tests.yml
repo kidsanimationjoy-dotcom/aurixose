@@ -22,4 +22,4 @@ jobs:
         shell: pwsh
         run: |
           $env:PYTHONPATH = "release-v1.5-agent"
-          python -m unittest release-v1.5-agent.test_agent_brain -v
+          python -m unittest discover -s release-v1.5-agent -p "test_agent_brain.py" -v
