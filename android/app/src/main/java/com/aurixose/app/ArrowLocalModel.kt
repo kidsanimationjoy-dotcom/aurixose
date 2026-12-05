@@ -51,7 +51,7 @@ class ArrowLocalModel {
         return activeEngine.createConversation(
             ConversationConfig(systemInstruction = systemInstruction)
         ).use { conversation ->
-            conversation.sendMessage(prompt).text
+            conversation.sendMessage(prompt).toString()
         }
     }
 
