@@ -10,6 +10,7 @@ import json
 import os
 import re
 import threading
+import time
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
@@ -39,7 +40,8 @@ class ArrowAgentBrain:
         "why do you", "describe your", "explain your", "your experience",
         "how satisfied", "recommend", "brand preference", "purchase intention",
         "in your own words", "tell us about", "would you buy",
-        "how likely are you to",
+        "how likely are you to", "which brand do you prefer",
+        "which product do you prefer", "what is your favourite brand",
     )
     ALIASES = {
         "country of residence": (
@@ -82,7 +84,7 @@ class ArrowAgentBrain:
         self,
         ollama_url: str | None = None,
         ollama_model: str | None = None,
-        timeout: float = 2.5,
+        timeout: float = 4.0,
     ):
         self.ollama_url = (ollama_url or os.environ.get(
             "AURIXOSE_OLLAMA_URL", "http://127.0.0.1:11434"
@@ -93,6 +95,7 @@ class ArrowAgentBrain:
         self.timeout = max(0.5, min(float(timeout), 8.0))
         self._cache: dict[tuple[str, tuple[str, ...]], str | None] = {}
         self._cache_lock = threading.Lock()
+        self._ollama_retry_after = 0.0
 
     @staticmethod
     def norm(text: str) -> str:
@@ -130,6 +133,8 @@ class ArrowAgentBrain:
 
     def _ollama_profile_key(self, prompt: str, profile: Mapping[str, str]) -> str | None:
         if not self._local_model_allowed() or not self.ollama_model:
+            return None
+        if time.monotonic() < self._ollama_retry_after:
             return None
         available = [
             str(key) for key, value in profile.items()
@@ -181,6 +186,9 @@ class ArrowAgentBrain:
                 )
         except Exception:
             selected = None
+            self._ollama_retry_after = time.monotonic() + 30.0
+        else:
+            self._ollama_retry_after = 0.0
 
         with self._cache_lock:
             if len(self._cache) >= 128:
