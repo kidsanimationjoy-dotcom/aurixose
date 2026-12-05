@@ -2,24 +2,35 @@
 
 A Windows desktop survey-monitoring and earnings tracker with a dedicated Microsoft Edge workspace.
 
-## Desktop v1.4.0
+## Desktop v1.6.0 — Local AI Arrow
 
-**v1.4 upgrades the original v1.3 interface in place.** It retains the original dashboard, navigation, 30-site directory, earnings and multi-currency tools, VPN expiry manager, Security Center, activity, reports, backup and settings. The only existing screen with new controls is Browser Automation.
+The original dashboard and navigation are preserved. Browser Automation now includes the Arrow Agent for visible page analysis and factual profile assistance.
 
-### v1.4 additions
-- Purple arrow-shaped pointer overlay in the dedicated Edge session. The normal Windows mouse cursor remains unchanged.
-- Start and pause controls for a sequential survey queue in the existing Browser Automation screen.
-- Survey-link discovery across open tabs, with deduplication and review of candidate pages.
-- Exact-match profile assistance for factual fields only, using details entered by the user.
-- Provider-specific opt-in submission safeguards. CAPTCHA, verification, consent, subjective questions and unanswered fields require human review.
+### Arrow Agent
+- Analyses visible form fields and uses surrounding question text, labels, placeholders and field names.
+- Matches factual fields against details explicitly saved in the user's local profile.
+- Optional local Ollama semantic matching (default model: qwen2.5:3b) can interpret unfamiliar wording. It runs on loopback only; no profile values are sent to the model and no cloud API key is needed.
+- If Ollama is unavailable, the deterministic classifier remains available.
+- Uses Playwright's user-facing locators and built-in actionability checks for robust browser interaction.
+- Unknown questions, opinions, free-text, consent and verification remain for the user. The app never invents answers or submits forms automatically.
+- The survey queue opens candidate pages for analysis and review; it does not start or submit surveys.
+
+### Other retained desktop features
+- Existing dashboard, site directory, earnings and multi-currency tools.
+- VPN expiry manager, Security Center, activity, reports, backup and settings.
+- Dedicated Microsoft Edge workspace and visible in-page Arrow pointer.
 
 ### Safety and compatibility
-- Microsoft Edge must be installed. You sign in to websites yourself.
-- Survey eligibility and minimum-age rules vary by provider and country. The directory does not guarantee availability or eligibility.
-- The app does not invent answers, impersonate users, bypass age or eligibility rules, or evade CAPTCHA and verification.
-- Automatic submission is off unless you explicitly enable a provider domain and that provider permits automation.
-- The Windows build is unsigned; SmartScreen may display a warning. Do not disable Microsoft Defender or Windows security.
+- Microsoft Edge is required. You sign in yourself.
+- Check every provider's minimum age, country availability and assisted-use rules before participating. Never enter an inaccurate age or bypass eligibility.
+- Review all suggested values. Submit manually only if the provider permits assisted form filling.
+- CAPTCHA, verification and consent decisions remain with you.
+- The Windows executable is unsigned; SmartScreen may show a warning. Do not disable Windows security.
 
-### Build
-The Windows executable is built by the GitHub Actions workflow. The latest successful v1.4 build is available here:
-https://github.com/kidsanimationjoy-dotcom/aurixose/actions/runs/47545930059
+### Optional local AI setup
+1. Install Ollama on your own computer and download a model such as qwen2.5:3b.
+2. Start the local Ollama service.
+3. Launch AURIXOSE. The Arrow checks only the local Ollama address at 127.0.0.1:11434.
+4. If the model is unavailable, Arrow automatically uses its built-in classifier.
+
+No Ollama setup is required for the basic factual matching features.
