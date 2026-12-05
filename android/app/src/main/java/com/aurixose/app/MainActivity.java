@@ -143,8 +143,9 @@ public class MainActivity extends Activity {
     }
 
     private void showSites() {
-        heading("Survey sites", "30-panel directory. Tabs are opened one at a time to control memory use.");
-        action("Add custom HTTPS site", () -> addSiteDialog(), PURPLE);
+        heading("Survey sites", "Save up to 30 browser tabs. The selected page loads on demand to control memory.");
+        action("Prepare all 30 sites as tabs", () -> prepareAllTabs(), PURPLE);
+        action("Add custom HTTPS site", () -> addSiteDialog(), PANEL);
         JSONArray sites = data.optJSONArray("sites");
         for (int i = 0; i < sites.length(); i++) {
             JSONObject site = sites.optJSONObject(i);
@@ -203,12 +204,79 @@ public class MainActivity extends Activity {
 
     private void openSite(String name, String url) {
         if (!isSafeHttps(url)) { toast("Only public HTTPS sites can be opened."); return; }
-        currentSiteName = name; currentSiteUrl = url; screen = "Browser"; render();
+        currentSiteName = name; currentSiteUrl = url; screen = "Browser";
+        addTabRecord(name, url); render();
         log("Opened " + name + " in the in-app browser.");
+    }
+
+    private void addTabRecord(String name, String url) {
+        JSONArray tabs = data.optJSONArray("tabs");
+        if (tabs == null) { tabs = new JSONArray(); try { data.put("tabs", tabs); } catch (Exception ignored) {} }
+        for (int i=0;i<tabs.length();i++) {
+            JSONObject row=tabs.optJSONObject(i);
+            if (row!=null && url.equalsIgnoreCase(row.optString("url"))) {
+                try { data.put("activeTabUrl", url); } catch (Exception ignored) {}
+                persist(); return;
+            }
+        }
+        if (tabs.length() >= MAX_SITES) { toast("The 30-tab limit is reached. Close a tab first."); return; }
+        JSONObject row=new JSONObject();
+        try { row.put("name",name); row.put("url",url); tabs.put(row); data.put("activeTabUrl",url); } catch (Exception ignored) {}
+        persist();
+    }
+
+    private void prepareAllTabs() {
+        JSONArray tabs=new JSONArray(); JSONArray sites=data.optJSONArray("sites");
+        for(int i=0;sites!=null && i<sites.length() && i<MAX_SITES;i++) {
+            JSONObject site=sites.optJSONObject(i);
+            if(site==null || !isSafeHttps(site.optString("url"))) continue;
+            JSONObject row=new JSONObject();
+            try { row.put("name",site.optString("name")); row.put("url",site.optString("url")); tabs.put(row); } catch(Exception ignored) {}
+        }
+        try {
+            data.put("tabs",tabs);
+            if(tabs.length()>0){currentSiteName=tabs.optJSONObject(0).optString("name");currentSiteUrl=tabs.optJSONObject(0).optString("url");data.put("activeTabUrl",currentSiteUrl);}
+        } catch(Exception ignored){}
+        persist();
+        toast("Prepared " + tabs.length() + " tab entries. Pages load when selected to protect phone memory.");
+        if(tabs.length()>0){screen="Browser";render();}
+    }
+
+    private void showTabStrip() {
+        JSONArray tabs=data.optJSONArray("tabs");
+        if(tabs==null || tabs.length()==0) return;
+        android.widget.HorizontalScrollView strip=new android.widget.HorizontalScrollView(this);
+        LinearLayout items=new LinearLayout(this); items.setOrientation(LinearLayout.HORIZONTAL);
+        for(int i=0;i<tabs.length();i++) {
+            JSONObject row=tabs.optJSONObject(i); if(row==null) continue;
+            String name=row.optString("name"), url=row.optString("url");
+            Button tab=button(name, url.equals(currentSiteUrl)?PURPLE:PANEL); tab.setTextSize(11);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(42)); lp.rightMargin=dp(6);
+            items.addView(tab,lp); tab.setOnClickListener(v->selectTab(name,url));
+            tab.setOnLongClickListener(v->{closeTab(url);return true;});
+        }
+        strip.addView(items); LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(8);body.addView(strip,lp);
+    }
+
+    private void selectTab(String name,String url) {
+        if(!isSafeHttps(url)) { toast("This tab URL is not permitted."); return; }
+        currentSiteName=name;currentSiteUrl=url;screen="Browser";
+        try { data.put("activeTabUrl",url); } catch(Exception ignored) {}
+        persist();render();
+    }
+
+    private void closeTab(String url) {
+        JSONArray tabs=data.optJSONArray("tabs");
+        for(int i=tabs.length()-1;i>=0;i--) if(url.equals(tabs.optJSONObject(i).optString("url"))) tabs.remove(i);
+        if(url.equals(currentSiteUrl)) {
+            if(tabs.length()>0) selectTab(tabs.optJSONObject(0).optString("name"),tabs.optJSONObject(0).optString("url"));
+            else {screen="Sites";render();}
+        } else {persist();render();}
     }
 
     private void showBrowser() {
         heading(currentSiteName, "Signed-in sessions belong to you. Review every page and suggestion.");
+        showTabStrip();
         action("Analyse page with Arrow", () -> analysePage(), PURPLE);
         action("Back to site directory", () -> { screen = "Sites"; render(); }, PANEL);
         if (browser == null) {
