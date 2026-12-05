@@ -1,0 +1,179 @@
+ack):
+            if action == "open":
+                sites = payload
+                for name, url in sites:
+                    if self._stopping.is_set():
+                        break
+                    safe_url = validate_browser_url(url)
+                    page = self._context.new_page()
+                    page.evaluate(CURSOR_INIT_SCRIPT)
+                    page.goto(safe_url, wait_until="domcontentloaded", timeout=25000)
+                    self._status(f"Opened {name}: {safe_url}")
+                continue
+            if action == "scan":
+                self._scan_pages()
+                continue
+            if action == "open_result":
+                index = payload
+                if 0 <= index < len(self._results):
+                    row = self._results[index]
+                    page = self._context.new_page()
+                    page.evaluate(CURSOR_INIT_SCRIPT)
+                    page.goto(validate_browser_url(row["url"]), wait_until="domcontentloaded", timeout=25000)
+                    self._status(f"Opened survey link: {row['title']}")
+                continue
+            if action == "read_questions":
+                self._read_questions()
+                continue
+            if action == "fill":
+                profile, domains = payload
+                self._fill_profile(profile, domains)
+                continue
+            if action == "run_queue":
+                profile, domains = payload
+                self._run_survey_queue(profile, domains)
+                continue
+        except Exception as exc:
+            self._status(str(exc)[:260])
+        self._shutdown()
+
+    def _scan_pages(self, automatic: bool = False):
+        if self._context is None:
+            self._status("Browser is not connected."); return
+        found, rows = [], []
+        for page in list(self._context.pages):
+            if page.is_closed():
+                continue
+            try:
+                page.evaluate(CURSOR_INIT_SCRIPT)
+                title, url = page.title(), page.url
+                body = (page.locator("body").inner_text(timeout=2500) or "")[:6000]
+                anchors = page.locator("a[href]")
+                links = []
+                for index in range(min(anchors.count(), 500)):
+                    anchor = anchors.nth(index)
+                    try:
+                        links.append({"text": anchor.inner_text(timeout=250), "href": anchor.get_attribute("href")})
+                    except Exception:
+                        continue
+                found.extend(find_survey_links(title, url, links, body))
+                rows.append({"title": title[:100], "url": url, "page_text": body[:1200]})
+            except Exception:
+                continue
+        # Include only fresh discoveries so repeated scans do not inflate queue.
+        unique = []
+        for row in found:
+            if row["url"] not in self._last_result_urls:
+                self._last_result_urls.add(row["url"])
+                unique.append(row)
+        if unique:
+            self._results.extend(unique)
+            self.results_callback(list(self._results))
+        self._status(f"{'Automatic' if automatic else 'Manual'} scan: {len(rows)} page(s), {len(unique)} new survey link(s), {len(self._results)} queued.")
+
+    def _read_questions(self):
+        if self._context is None:
+            return
+        page = self._context.pages[-1] if self._context.pages else None
+        if page is None:
+            self._status("No browser page is open."); return
+        questions = []
+        controls = page.locator("input:not([type=hidden]), textarea, select")
+        for index in range(min(controls.count(), 180)):
+            field = controls.nth(index)
+            try:
+                row = field.evaluate("""el => {
+                  const labels = [...(el.labels||[])].map(x => (x.innerText||'').trim());
+                  const group = el.closest('fieldset,[role=group],.question,.survey-question');
+                  const heading = group?.querySelector('legend,[role=heading],h1,h2,h3,h4');
+                  const label = [...labels, heading?.innerText||'', el.getAttribute('aria-label')||'',
+                    el.getAttribute('placeholder')||''].filter(Boolean).join(' • ');
+                  const options = el.tagName.toLowerCase()==='select'
+                    ? [...el.options].map(o => (o.textContent||'').trim()).filter(Boolean)
+                    : [];
+                  return {label:label.slice(0,240),tag:el.tagName.toLowerCase(),type:el.type||'',
+                    required:!!el.required,options:options.slice(0,40)};
+                }""")
+                if row["label"] or row["options"]:
+                    questions.append(row)
+            except Exception:
+                continue
+        self.questions_callback(questions)
+        self._status(f"Read {len(questions)} visible form control(s).")
+
+    def _fill_profile(self, profile: dict[str, str], auto_submit_domains: list[str], page=None) -> bool:
+        if self._context is None:
+            self._status("Browser is not connected."); return False
+        page = page or (self._context.pages[-1] if self._context.pages else None)
+        if page is None or page.is_closed():
+            self._status("No browser page is open."); return False
+        reason = self._page_requires_human(page)
+        if reason:
+            self._status("Human verification or eligibility content detected; leaving the page for your review.")
+            return False
+        host = (urlparse(page.url).hostname or "").lower()
+        filled, skipped = 0, 0
+        fields = page.locator("input:not([type=hidden]), textarea, select")
+        # No arbitrary question answering: only exact profile values with clear
+        # factual question labels and exact matching options are used.
+        def move_pointer(locator):
+            try:
+                bounds = locator.bounding_box()
+                if not bounds:
+                    return
+                x = bounds["x"] + max(2, min(bounds["width"] / 2, bounds["width"] - 2))
+                y = bounds["y"] + max(2, min(bounds["height"] / 2, bounds["height"] - 2))
+                page.mouse.move(x, y, steps=10)
+            except Exception:
+                pass
+        for index in range(min(fields.count(), 180)):
+            field = fields.nth(index)
+            try:
+                meta = field.evaluate("""el => {
+                  const labels=Array.from(el.labels||[]).map(x=>(x.innerText||'').trim());
+                  const fieldset=el.closest('fieldset');
+                  const group=el.closest('[data-question],.question,.survey-question,[role=group]');
+                  const label=[fieldset?.querySelector('legend')?.innerText||'',group?.innerText||'',...labels,
+                    el.getAttribute('aria-label')||'',el.getAttribute('placeholder')||'',el.name||'',el.id||''].filter(Boolean).join(' ');
+                  const r=el.getBoundingClientRect(),s=getComputedStyle(el);
+                  return {tag:el.tagName.toLowerCase(),type:(el.type||'').toLowerCase(),label,
+                    visible:r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none',
+                    required:!!el.required,disabled:!!el.disabled,checked:!!el.checked,value:el.value||''};
+                }""")
+                if not meta["visible"] or meta["disabled"] or meta["type"] in ("hidden", "submit", "button", "password", "file", "checkbox", "radio"):
+                    continue
+                answer = profile_value_for_question(meta["label"], profile)
+                if not answer:
+                    if meta["required"]:
+                        skipped += 1
+                    continue
+                if meta["tag"] == "select":
+                    options = field.locator("option")
+                    exact = None
+                    for j in range(options.count()):
+                        option = options.nth(j)
+                        label = (option.inner_text() or "").strip()
+                        value = option.get_attribute("value") or ""
+                        if label.casefold() == answer.casefold() or value.casefold() == answer.casefold():
+                            exact = value
+                            break
+                    if exact is None:
+                        skipped += 1
+                    else:
+                        move_pointer(field); field.select_option(value=exact); filled += 1
+                elif meta["tag"] == "input" and meta["type"] in ("text", "search", "email", "number") and meta["type"] != "email":
+                    move_pointer(field); field.fill(answer); filled += 1
+                elif meta["tag"] == "textarea":
+                    skipped += 1
+            except Exception:
+                skipped += 1
+        self._status(f"Profile assistance filled {filled} exact saved-profile match(es); {skipped} field(s) were left for your review.")
+        # Safe submission is optional and domain-whitelisted. Any CAPTCHA,
+        # verification, consent, subjective prompt, free-text, or unmatched
+        # required field forces a human review.
+        if host not in {str(h).lower() for h in auto_submit_domains}:
+            self._status("Automatic submission is off for this provider. Review the remaining questions and submit yourself.")
+            return False
+        if self._queue_pause.is_set() or self._stopping.is_set():
+            self._status("Queue paused before submission."); return False
+        return self._submit_if_clear(page, filled)
