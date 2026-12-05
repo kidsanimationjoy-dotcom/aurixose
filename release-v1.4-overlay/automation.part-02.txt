@@ -1,0 +1,159 @@
+u live", "what country do you live", "current country", "where do you live", "where are you based", "reside in"),
+        "age group": ("age group", "age range", "age bracket", "how old are you", "your age"),
+        "city or region": ("city", "region", "state or province", "where in the country"),
+        "preferred language": ("preferred language", "language you speak", "primary language", "language preference"),
+        "education level": ("education level", "highest education", "highest qualification", "educational background"),
+        "employment status": ("employment status", "work status", "currently employed", "employment situation"),
+        "industry": ("industry", "business sector", "sector you work"),
+        "household size": ("household size", "people in your household", "how many people live in your home"),
+    }
+    for key, value in profile.items():
+        key_norm = re.sub(r"[^a-z0-9]+", " ", str(key).casefold()).strip()
+        candidates = aliases.get(key_norm, (key_norm,))
+        if str(value).strip() and any(alias and alias in normalized for alias in candidates):
+            return str(value).strip()
+    return None
+
+
+def find_edge_executable() -> str | None:
+    import os
+    candidates = []
+    for env_key in ("PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA"):
+        folder = os.environ.get(env_key)
+        if folder:
+            candidates.append(Path(folder) / "Microsoft" / "Edge" / "Application" / "msedge.exe")
+    return str(next((p for p in candidates if p.exists()), "")) or None
+
+
+class BrowserAutomationEngine:
+    """Queue-driven Playwright controller; browser ownership stays in its worker thread."""
+
+    def __init__(self, profile_dir: Path, status_callback=None, results_callback=None, questions_callback=None):
+        self.profile_dir = Path(profile_dir)
+        self.status_callback = status_callback or (lambda _message: None)
+        self.results_callback = results_callback or (lambda _rows: None)
+        self.questions_callback = questions_callback or (lambda _rows: None)
+        self._commands: queue.Queue = queue.Queue()
+        self._thread: threading.Thread | None = None
+        self._stopping = threading.Event()
+        self._pages_by_result: dict[str, object] = {}
+        self._results: list[dict] = []
+        self._last_result_urls: set[str] = set()
+        self._watch_interval = 0
+        self._watch_next = 0.0
+        self._browser = None
+        self._context = None
+        self._playwright = None
+        self._edge_process = None
+        self._queue_pause = threading.Event()
+
+    def start(self):
+        if self._thread and self._thread.is_alive():
+            self._commands.put(("status", None)); return
+        self._stopping.clear()
+        self._thread = threading.Thread(target=self._run, name="AURIXOSE-browser", daemon=True)
+        self._thread.start()
+        self._commands.put(("ensure", None))
+
+    def open_sites(self, sites: list[tuple[str, str]]):
+        self.start(); self._commands.put(("open", list(sites)[:30]))
+
+    def scan(self):
+        self.start(); self._commands.put(("scan", None))
+
+    def watch(self, interval_seconds: int = 300):
+        self.start(); self._commands.put(("watch", max(60, min(int(interval_seconds), 3600))))
+
+    def pause_watch(self):
+        self._commands.put(("pause_watch", None))
+
+    def open_result(self, index: int):
+        self._commands.put(("open_result", int(index)))
+
+    def read_questions(self):
+        self.start(); self._commands.put(("read_questions", None))
+
+    def fill_profile(self, profile: dict[str, str], auto_submit_domains: list[str] | None = None):
+        self._commands.put(("fill", (dict(profile), list(auto_submit_domains or []))))
+
+    def start_survey_queue(self, profile: dict[str, str], auto_submit_domains: list[str] | None = None):
+        """Scan current tabs and process discovered survey links one at a time."""
+        self.start()
+        self._queue_pause.clear()
+        self._commands.put(("run_queue", (dict(profile), list(auto_submit_domains or []))))
+
+    def pause_survey_queue(self):
+        """Pause the current survey queue without closing the browser."""
+        self._queue_pause.set()
+        self._status("Survey queue pause requested. The current page will not be submitted if pause is active.")
+
+    def stop(self):
+        self._queue_pause.set()
+        self._stopping.set(); self._commands.put(("stop", None))
+
+    def _status(self, message: str):
+        self.status_callback(message)
+
+    def _ensure_browser(self):
+        if self._context is not None:
+            return
+        try:
+            from playwright.sync_api import sync_playwright
+        except Exception as exc:
+            raise RuntimeError("The browser engine is missing. Reinstall AURIXOSE so its browser module is included.") from exc
+        edge = find_edge_executable()
+        if not edge:
+            raise RuntimeError("Microsoft Edge was not found. Install or update Microsoft Edge and try again.")
+        self.profile_dir.mkdir(parents=True, exist_ok=True)
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0)); port = sock.getsockname()[1]
+        args = [edge, f"--remote-debugging-port={port}", f"--user-data-dir={self.profile_dir}",
+                "--no-first-run", "--no-default-browser-check", "--new-window", "about:blank"]
+        self._edge_process = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self._playwright = sync_playwright().start()
+        endpoint = f"http://127.0.0.1:{port}"
+        last_error = None
+        for _ in range(40):
+            if self._stopping.is_set():
+                raise RuntimeError("Browser start was cancelled.")
+            try:
+                self._browser = self._playwright.chromium.connect_over_cdp(endpoint, timeout=2500)
+                break
+            except Exception as exc:
+                last_error = exc; time.sleep(0.35)
+        if self._browser is None:
+            raise RuntimeError(f"Could not connect to the dedicated Edge session: {last_error}")
+        self._context = self._browser.contexts[0] if self._browser.contexts else self._browser.new_context()
+        self._context.add_init_script(CURSOR_INIT_SCRIPT)
+        for page in self._context.pages:
+            try: page.evaluate(CURSOR_INIT_SCRIPT)
+            except Exception: pass
+        self._status("Dedicated Edge session connected. Purple cursor is enabled in this browser window.")
+
+    def _run(self):
+        while not self._stopping.is_set():
+            try:
+                action, payload = self._commands.get(timeout=0.5)
+            except queue.Empty:
+                if self._watch_interval and self._context is not None and time.monotonic() >= self._watch_next:
+                    try: self._scan_pages(automatic=True)
+                    except Exception as exc: self._status(f"Automatic scan failed: {str(exc)[:180]}")
+                    self._watch_next = time.monotonic() + self._watch_interval
+                continue
+            try:
+                if action == "stop":
+                    self._shutdown(); break
+                if action == "status":
+                    self._status("Browser session is running." if self._context else "Browser session is not connected.")
+                    continue
+                if action == "pause_watch":
+                    self._watch_interval = 0; self._status("Automatic survey watch paused."); continue
+                if action == "watch":
+                    self._watch_interval = payload; self._watch_next = time.monotonic()
+                    self._status(f"Automatic survey watch started. Open tabs will be scanned every {payload // 60} minute(s).")
+                    continue
+                if action in {"ensure", "open", "scan", "open_result", "fill", "read_questions", "run_queue"}:
+                    self._ensure_browser()
+                if action == "open":
+                    sites = payload
+                    for
