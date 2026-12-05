@@ -2,7 +2,7 @@ name: Build AURIXOSE Windows EXE
 
 on:
   push:
-    branches: [ main, aurixose-v1.4-original-ui-fixed ]
+    branches: [ main, aurixose-v1.4-original-ui-fixed, aurixose-v1.5-ai-arrow-agent ]
   workflow_dispatch:
 
 permissions:
@@ -117,11 +117,20 @@ jobs:
           Copy-Item "overlay-v1.4/README.md" "source/AURIXOSE/README.md" -Force
           Copy-Item "overlay-v1.4/CHANGELOG.md" "source/AURIXOSE/CHANGELOG.md" -Force
 
+      - name: Apply v1.5 AI Arrow Agent integration
+        shell: pwsh
+        run: |
+          Push-Location
+          python "release-v1.5-agent/apply_v15.py"
+          Pop-Location
+          Copy-Item "release-v1.5-agent/test_agent_brain.py" "source/AURIXOSE/tests/test_agent_brain.py" -Force
+          Copy-Item "release-v1.5-agent/test_agent_integration.py" "source/AURIXOSE/tests/test_agent_integration.py" -Force
+
       - name: Compile-check application
         shell: pwsh
         run: |
           Push-Location "source/AURIXOSE"
-          python -m py_compile aurixose/main.py aurixose/automation.py
+          python -m py_compile aurixose/main.py aurixose/automation.py aurixose/agent_brain.py
           Pop-Location
 
       - name: Run automated tests
@@ -142,12 +151,12 @@ jobs:
       - name: Package source archive
         shell: pwsh
         run: |
-          Compress-Archive -Path "source/AURIXOSE/*" -DestinationPath "AURIXOSE-v1.4.0-source.zip" -Force
+          Compress-Archive -Path "source/AURIXOSE/*" -DestinationPath "AURIXOSE-v1.5.0-source.zip" -Force
 
       - name: Upload Windows executable
         uses: actions/upload-artifact@v4
         with:
-          name: AURIXOSE-Windows-v1.4.0
+          name: AURIXOSE-Windows-v1.5.0
           path: source/AURIXOSE/dist/AURIXOSE.exe
           if-no-files-found: error
 
@@ -157,33 +166,33 @@ jobs:
           New-Item -ItemType Directory -Path "AURIXOSE-Windows-Package" -Force | Out-Null
           Copy-Item "source/AURIXOSE/dist/AURIXOSE.exe" "AURIXOSE-Windows-Package/AURIXOSE.exe" -Force
           Set-Content -Path "AURIXOSE-Windows-Package/README-FIRST.txt" -Value @(
-            "AURIXOSE v1.4.0 — original interface preserved",
+            "AURIXOSE v1.5.0 — original interface preserved",
             "",
             "1. Extract this ZIP into a normal folder.",
             "2. Double-click AURIXOSE.exe.",
             "3. Open Browser Automation and start the dedicated Edge session.",
             "4. Sign in to the survey sites yourself and use the site directory.",
             "5. Review your saved profile before using profile matching.",
-            "6. Enable automatic submission only for providers that explicitly allow it.",
+            "6. Review all answers and submit manually only if the provider permits assisted filling.",
             "",
             "The app does not invent answers or bypass age, eligibility, CAPTCHA, or verification checks.",
             "Microsoft Edge must be installed.",
             "This build is unsigned; Windows may show a SmartScreen warning. Do not disable antivirus or Windows security."
           )
-          Compress-Archive -Path "AURIXOSE-Windows-Package/*" -DestinationPath "AURIXOSE-v1.4.0-Windows-Package.zip" -Force
+          Compress-Archive -Path "AURIXOSE-Windows-Package/*" -DestinationPath "AURIXOSE-v1.5.0-Windows-Package.zip" -Force
 
       - name: Upload Windows package ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: AURIXOSE-Windows-v1.4.0-Package
-          path: AURIXOSE-v1.4.0-Windows-Package.zip
+          name: AURIXOSE-Windows-v1.5.0-Package
+          path: AURIXOSE-v1.5.0-Windows-Package.zip
           if-no-files-found: error
 
       - name: Upload source archive
         uses: actions/upload-artifact@v4
         with:
-          name: AURIXOSE-v1.4.0-source
-          path: AURIXOSE-v1.4.0-source.zip
+          name: AURIXOSE-v1.5.0-source
+          path: AURIXOSE-v1.5.0-source.zip
           if-no-files-found: error
 
       - name: Publish Windows package as GitHub release
@@ -191,16 +200,16 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          tag_name: v1.4.0
+          tag_name: v1.5.0
           target_commitish: main
-          name: AURIXOSE v1.4.0
+          name: AURIXOSE v1.5.0
           make_latest: true
           fail_on_unmatched_files: true
-          files: AURIXOSE-v1.4.0-Windows-Package.zip
+          files: AURIXOSE-v1.5.0-Windows-Package.zip
           body: |
-            AURIXOSE v1.4.0 — Windows x64
+            AURIXOSE v1.5.0 — Windows x64
 
-            Original v1.3 interface preserved, with the v1.4 browser automation queue upgrades.
+            Original desktop interface preserved, with the v1.5 AI Arrow Agent and manual-only submission.
 
             Install:
             1. Download and extract the Windows package ZIP.
@@ -210,4 +219,4 @@ jobs:
             Notes:
             - The Windows executable is unsigned; SmartScreen may show a warning. Do not disable Windows security.
             - Survey-site age and country eligibility, CAPTCHA, verification, and provider rules are respected.
-            - The Windows CI build passed 25 automated tests.
+            - The Windows CI build runs the full automated test suite.
