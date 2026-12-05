@@ -2,7 +2,7 @@ name: Build AURIXOSE Windows EXE
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, aurixose-v1.4-original-ui-fixed ]
   workflow_dispatch:
 
 permissions:
@@ -86,6 +86,37 @@ jobs:
           python -m pip install -r requirements.txt pyinstaller
           Pop-Location
 
+      - name: Reassemble v1.4 original-interface overlay
+        shell: pwsh
+        run: |
+          $parts = @(
+            "release-v1.4-overlay/part-01.b64",
+            "release-v1.4-overlay/part-02.b64",
+            "release-v1.4-overlay/part-03.b64",
+            "release-v1.4-overlay/part-04.b64",
+            "release-v1.4-overlay/part-05.b64",
+            "release-v1.4-overlay/part-06-fixed.b64"
+          )
+          $encoded = ($parts | ForEach-Object { (Get-Content -Raw $_).Trim() }) -join ""
+          if ($encoded -match '[^A-Za-z0-9+/=]' -or ($encoded.Length % 4 -ne 0)) { throw "Invalid v1.4 overlay encoding." }
+          $bytes = [Convert]::FromBase64String($encoded)
+          [IO.File]::WriteAllBytes("aurixose-v1.4-overlay.zip", $bytes)
+          Expand-Archive -Path "aurixose-v1.4-overlay.zip" -DestinationPath "overlay-v1.4" -Force
+          if (!(Test-Path "overlay-v1.4/automation.py") -or !(Test-Path "overlay-v1.4/apply_v14.py") -or !(Test-Path "overlay-v1.4/test_automation_v14.py")) {
+            throw "The v1.4 enhancement overlay did not extract correctly."
+          }
+
+      - name: Apply v1.4 enhancement while preserving the original interface
+        shell: pwsh
+        run: |
+          Copy-Item "overlay-v1.4/automation.py" "source/AURIXOSE/aurixose/automation.py" -Force
+          Copy-Item "overlay-v1.4/test_automation_v14.py" "source/AURIXOSE/tests/test_automation_v14.py" -Force
+          Push-Location "source/AURIXOSE"
+          python "..\..\overlay-v1.4\apply_v14.py"
+          Pop-Location
+          Copy-Item "overlay-v1.4/README.md" "source/AURIXOSE/README.md" -Force
+          Copy-Item "overlay-v1.4/CHANGELOG.md" "source/AURIXOSE/CHANGELOG.md" -Force
+
       - name: Compile-check application
         shell: pwsh
         run: |
@@ -111,18 +142,46 @@ jobs:
       - name: Package source archive
         shell: pwsh
         run: |
-          Compress-Archive -Path "source/AURIXOSE/*" -DestinationPath "AURIXOSE-v1.3.0-source.zip" -Force
+          Compress-Archive -Path "source/AURIXOSE/*" -DestinationPath "AURIXOSE-v1.4.0-source.zip" -Force
 
       - name: Upload Windows executable
         uses: actions/upload-artifact@v4
         with:
-          name: AURIXOSE-Windows-v1.3.0
+          name: AURIXOSE-Windows-v1.4.0
           path: source/AURIXOSE/dist/AURIXOSE.exe
+          if-no-files-found: error
+
+      - name: Create user-friendly Windows package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path "AURIXOSE-Windows-Package" -Force | Out-Null
+          Copy-Item "source/AURIXOSE/dist/AURIXOSE.exe" "AURIXOSE-Windows-Package/AURIXOSE.exe" -Force
+          Set-Content -Path "AURIXOSE-Windows-Package/README-FIRST.txt" -Value @(
+            "AURIXOSE v1.4.0 — original interface preserved",
+            "",
+            "1. Extract this ZIP into a normal folder.",
+            "2. Double-click AURIXOSE.exe.",
+            "3. Open Browser Automation and start the dedicated Edge session.",
+            "4. Sign in to the survey sites yourself and use the site directory.",
+            "5. Review your saved profile before using profile matching.",
+            "6. Enable automatic submission only for providers that explicitly allow it.",
+            "",
+            "The app does not invent answers or bypass age, eligibility, CAPTCHA, or verification checks.",
+            "Microsoft Edge must be installed.",
+            "This build is unsigned; Windows may show a SmartScreen warning. Do not disable antivirus or Windows security."
+          )
+          Compress-Archive -Path "AURIXOSE-Windows-Package/*" -DestinationPath "AURIXOSE-v1.4.0-Windows-Package.zip" -Force
+
+      - name: Upload Windows package ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: AURIXOSE-Windows-v1.4.0-Package
+          path: AURIXOSE-v1.4.0-Windows-Package.zip
           if-no-files-found: error
 
       - name: Upload source archive
         uses: actions/upload-artifact@v4
         with:
-          name: AURIXOSE-v1.3.0-source
-          path: AURIXOSE-v1.3.0-source.zip
+          name: AURIXOSE-v1.4.0-source
+          path: AURIXOSE-v1.4.0-source.zip
           if-no-files-found: error
