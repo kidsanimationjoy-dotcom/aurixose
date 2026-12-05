@@ -13,7 +13,7 @@ on:
       - ".github/workflows/build-android.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   android:
@@ -49,3 +49,20 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+      
+      - name: Publish Android debug APK to v1.8.0 release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          tag_name: v1.8.0
+          target_commitish: main
+          name: AURIXOSE v1.8.0
+          fail_on_unmatched_files: true
+          files: android/app/build/outputs/apk/debug/app-debug.apk
+          body: |
+            AURIXOSE v1.8.0 — Windows desktop and Android companion.
+
+            The Android APK is an unsigned debug build for testing. It is not a Play Store release.
+            Android uses a local rules-based Arrow assistant, encrypted local data and manual review.
+            Desktop and Android do not sync records. Survey submission remains manual.
