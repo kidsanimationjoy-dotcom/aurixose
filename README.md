@@ -39,3 +39,12 @@ The original dashboard and navigation are preserved. Browser Automation includes
 4. If the model is unavailable, Arrow automatically uses its built-in classifier.
 
 No Ollama setup is required for basic factual matching.
+
+
+## Android companion project
+
+A native Android companion project is available under `android/`. It includes local encrypted records, the 30-site directory, a lazy-loaded 30-entry tab manager, HTTPS-only WebView safeguards, factual profile matching, earnings, VPN expiry records, activity and backup/restore.
+
+Build instructions: see [android/README.md](android/README.md). A debug APK is built by [the Android workflow](.github/workflows/build-android.yml).
+
+Android currently uses its own local rules-based Arrow classifier; it does not yet share the optional desktop Ollama model or live Windows pointer. Desktop and Android records are stored separately and are not synced. Both platforms require manual review and manual survey submission.
