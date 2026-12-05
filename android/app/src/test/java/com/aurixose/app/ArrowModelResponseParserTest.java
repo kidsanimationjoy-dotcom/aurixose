@@ -11,7 +11,7 @@ public class ArrowModelResponseParserTest {
                 .put("age group","13-17");
         JSONArray fields=new JSONArray().put(new JSONObject()
                 .put("index",4).put("label","In which nation is your permanent residence?")
-                .put("context","Select your country").put("options",new JSONArray().put("Nigeria")));
+                .put("context","Select your current place of residence").put("options",new JSONArray().put("Ghana").put("Kenya")));
         String prompt=ArrowModelResponseParser.buildPrompt(fields,profile);
         assertTrue(prompt.contains("country of residence"));
         assertTrue(prompt.contains("In which nation"));
