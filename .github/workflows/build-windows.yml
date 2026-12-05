@@ -80,10 +80,12 @@ jobs:
           git apply -p0 --check "..\..\overlay\main.patch"
           git apply -p0 "..\..\overlay\main.patch"
           Copy-Item "..\..\overlay\aurixose\automation.py" "aurixose/automation.py" -Force
-          Set-Content -Path "VERSION.txt" -Value "2.0.0" -Encoding utf8
+          Set-Content -Path "VERSION.txt" -Value "1.4.0" -Encoding utf8
           Set-Content -Path "requirements.txt" -Value "playwright==1.56.0" -Encoding utf8
-          Copy-Item "..\..\release-v2\aurixose_v2.py" "aurixose_v2.py" -Force
-          Copy-Item "..\..\release-v2\test_v2.py" "tests\test_v2.py" -Force
+          Expand-Archive -Path "..\..\release-v2\original-ui-upgrade.zip" -DestinationPath "..\..\original-ui-upgrade" -Force
+          Copy-Item "..\..\original-ui-upgrade\aurixose\main.py" "aurixose\main.py" -Force
+          Copy-Item "..\..\original-ui-upgrade\aurixose\automation.py" "aurixose\automation.py" -Force
+          Copy-Item "..\..\original-ui-upgrade\tests\test_automation.py" "tests\test_automation.py" -Force
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pyinstaller
           Pop-Location
@@ -92,7 +94,7 @@ jobs:
         shell: pwsh
         run: |
           Push-Location "source/AURIXOSE"
-          python -m py_compile aurixose/main.py aurixose/automation.py aurixose_v2.py
+          python -m py_compile aurixose/main.py aurixose/automation.py
           Pop-Location
 
       - name: Run automated tests
@@ -106,25 +108,25 @@ jobs:
         shell: pwsh
         run: |
           Push-Location "source/AURIXOSE"
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --name AURIXOSE-v2.0.0 --paths . --collect-all playwright --collect-all greenlet --collect-all pyee aurixose_v2.py
-          if (!(Test-Path "dist/AURIXOSE-v2.0.0.exe")) { throw "PyInstaller did not produce AURIXOSE-v2.0.0.exe." }
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name AURIXOSE-v1.4.0 --paths . --collect-all playwright --collect-all greenlet --collect-all pyee aurixose/main.py
+          if (!(Test-Path "dist/AURIXOSE-v1.4.0.exe")) { throw "PyInstaller did not produce AURIXOSE-v1.4.0.exe." }
           Pop-Location
 
       - name: Package source archive
         shell: pwsh
         run: |
-          Compress-Archive -Path "source/AURIXOSE/*" -DestinationPath "AURIXOSE-v2.0.0-source.zip" -Force
+          Compress-Archive -Path "source/AURIXOSE/*" -DestinationPath "AURIXOSE-v1.4.0-source.zip" -Force
 
       - name: Upload Windows executable
         uses: actions/upload-artifact@v4
         with:
-          name: AURIXOSE-Windows-v2.0.0
-          path: source/AURIXOSE/dist/AURIXOSE-v2.0.0.exe
+          name: AURIXOSE-Windows-v1.4.0
+          path: source/AURIXOSE/dist/AURIXOSE-v1.4.0.exe
           if-no-files-found: error
 
       - name: Upload source archive
         uses: actions/upload-artifact@v4
         with:
-          name: AURIXOSE-v2.0.0-source
-          path: AURIXOSE-v2.0.0-source.zip
+          name: AURIXOSE-v1.4.0-source
+          path: AURIXOSE-v1.4.0-source.zip
           if-no-files-found: error
