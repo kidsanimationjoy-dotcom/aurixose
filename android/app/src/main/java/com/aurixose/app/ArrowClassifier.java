@@ -44,7 +44,7 @@ public final class ArrowClassifier {
         }
 
         String[][] aliases = {
-            {"country of residence", "country of residence", "country you live", "which country do you live",
+            {"country of residence", "country of residence", "country you live", "country do you live", "what country do you live", "which country do you live",
                     "current country", "where do you live", "country you reside"},
             {"age group", "age group", "age range", "age bracket", "how old are you", "select your age"},
             {"city or region", "city", "city or town", "state of residence", "region", "state or province"},
