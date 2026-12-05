@@ -47,7 +47,7 @@ class ArrowAgentBrain:
         "country of residence": (
             "country of residence", "country you live", "what country do you live",
             "where do you live", "current country", "country where you live",
-            "country you currently live in", "which country are you based in",
+            "country you currently live in", "which country do you currently live in", "which country are you based in",
             "country you reside in", "where is your primary residence",
         ),
         "age group": (
