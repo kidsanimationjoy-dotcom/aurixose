@@ -18,7 +18,7 @@ def replace_once(path: str, old: str, new: str) -> None:
     p.write_text(source.replace(old, new, 1), encoding="utf-8")
 
 unpack("agent_brain.py.gz.b64", "aurixose/agent_brain.py")
-unpack("test_agent_brain.py.gz.b64", "tests/test_agent_brain_v18.py")
+unpack("test_agent_brain.py.gz.b64", "tests/test_agent_brain.py")
 unpack("test_automation_v18.py.gz.b64", "tests/test_automation_v18.py")
 
 replace_once(
