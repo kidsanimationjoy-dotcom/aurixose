@@ -170,7 +170,7 @@ public class MainActivity extends Activity {
                     new AlertDialog.Builder(this).setTitle("Remove " + name + "?")
                         .setMessage("Remove this custom saved link?")
                         .setNegativeButton("Cancel", null)
-                        .setPositiveButton("Remove", (d, w) -> { sites.remove(i); persist(); render(); })
+                        .setPositiveButton("Remove", (d, w) -> { for (int ix=0; ix<sites.length(); ix++) { JSONObject candidate=sites.optJSONObject(ix); if (candidate!=null && url.equals(candidate.optString("url"))) { sites.remove(ix); break; } } persist(); render(); })
                         .show();
                 } else toast("Built-in directory entries cannot be removed.");
                 return true;
