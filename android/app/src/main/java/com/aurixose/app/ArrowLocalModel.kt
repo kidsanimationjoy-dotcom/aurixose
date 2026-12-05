@@ -2,7 +2,6 @@ package com.aurixose.app
 
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Contents
-import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
@@ -49,13 +48,10 @@ class ArrowLocalModel {
     fun classify(prompt: String): String {
         val activeEngine = engine
             ?: throw IllegalStateException("The local Arrow model is not loaded.")
-        val activeConversation: Conversation = activeEngine.createConversation(
+        return activeEngine.createConversation(
             ConversationConfig(systemInstruction = systemInstruction)
-        )
-        try {
-            return activeEngine.createConversation(\n            ConversationConfig(systemInstruction = systemInstruction)\n        ).use { conversation ->\n            conversation.sendMessage(prompt).text\n        }
-        } finally {
-            try { activeConversation.close() } catch (_: Throwable) {}
+        ).use { conversation ->
+            conversation.sendMessage(prompt).text
         }
     }
 
