@@ -83,15 +83,18 @@ jobs:
           Set-Content -Path "VERSION.txt" -Value "1.4.0" -Encoding utf8
           Set-Content -Path "requirements.txt" -Value "playwright==1.56.0" -Encoding utf8
           $repoRoot = $env:GITHUB_WORKSPACE
-          $encoded = (Get-Content -Raw (Join-Path $repoRoot "release-v2\original-ui-upgrade.zip.b64")).Trim()
-          if ($encoded -match '[^A-Za-z0-9+/=]') { throw "Invalid original UI source bundle encoding." }
-          $sourceZip = Join-Path $env:RUNNER_TEMP "original-ui-upgrade.zip"
-          $sourceDir = Join-Path $env:RUNNER_TEMP "original-ui-upgrade"
-          [IO.File]::WriteAllBytes($sourceZip, [Convert]::FromBase64String($encoded))
-          Expand-Archive -Path $sourceZip -DestinationPath $sourceDir -Force
-          Copy-Item (Join-Path $sourceDir "aurixose\main.py") "aurixose\main.py" -Force
-          Copy-Item (Join-Path $sourceDir "aurixose\automation.py") "aurixose\automation.py" -Force
-          Copy-Item (Join-Path $sourceDir "tests\test_automation.py") "tests\test_automation.py" -Force
+          $encoded = (Get-Content -Raw (Join-Path $repoRoot "release-v2\original-ui-upgrade.patch.gz.b64")).Trim()
+          if ($encoded -match '[^A-Za-z0-9+/=]') { throw "Invalid original UI patch encoding." }
+          $compressed = [Convert]::FromBase64String($encoded)
+          $inputStream = New-Object System.IO.MemoryStream(, $compressed)
+          $gzip = New-Object System.IO.Compression.GzipStream($inputStream, [System.IO.Compression.CompressionMode]::Decompress)
+          $reader = New-Object System.IO.StreamReader($gzip, [System.Text.Encoding]::UTF8)
+          $patch = $reader.ReadToEnd()
+          $reader.Dispose(); $gzip.Dispose(); $inputStream.Dispose()
+          $patchPath = Join-Path $env:RUNNER_TEMP "original-ui-upgrade.patch"
+          [IO.File]::WriteAllText($patchPath, $patch, (New-Object System.Text.UTF8Encoding($false)))
+          git apply --check -p1 $patchPath
+          git apply -p1 $patchPath
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pyinstaller
           Pop-Location
