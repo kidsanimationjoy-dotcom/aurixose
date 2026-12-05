@@ -1,0 +1,162 @@
+"""Isolated visible-browser survey discovery and profile-fill helpers for AURIXOSE.
+
+This module does not disguise automation, evade bot checks, solve CAPTCHAs, or invent
+respondent information. It opens a dedicated Microsoft Edge profile and only fills
+fields that match facts the user explicitly saved in the local profile.
+"""
+from __future__ import annotations
+
+import ipaddress
+import queue
+import re
+import socket
+import subprocess
+import threading
+import time
+from pathlib import Path
+from urllib.parse import urlparse
+
+SURVEY_TERMS = (
+    "survey", "surveys", "questionnaire", "questionnaires", "study", "studies",
+    "take part", "take survey", "available", "start now", "earn points", "new survey",
+)
+
+# A directory of 30 commonly known survey/research platforms. Access and age rules
+# vary by country and service; the app does not promise that each accepts Nigerian users.
+SURVEY_SITE_CATALOG = [
+    ("Prolific", "https://www.prolific.com/participants"),
+    ("Swagbucks", "https://www.swagbucks.com/"),
+    ("ySense", "https://www.ysense.com/"),
+    ("Toluna", "https://www.toluna.com/"),
+    ("YouGov", "https://yougov.com/"),
+    ("LifePoints", "https://www.lifepointspanel.com/"),
+    ("Prime Opinion", "https://www.primeopinion.com/"),
+    ("AttaPoll", "https://attapoll.com/"),
+    ("Survey Junkie", "https://www.surveyjunkie.com/"),
+    ("Freecash", "https://freecash.com/"),
+    ("Branded Surveys", "https://www.branded-surveys.com/"),
+    ("InboxDollars", "https://www.inboxdollars.com/"),
+    ("Pinecone Research", "https://www.pineconeresearch.com/"),
+    ("Ipsos iSay", "https://www.ipsosisay.com/"),
+    ("Opinion Outpost", "https://www.opinionoutpost.com/"),
+    ("MyPoints", "https://www.mypoints.com/"),
+    ("Surveytime", "https://surveytime.io/"),
+    ("MOBROG", "https://www.mobrog.com/"),
+    ("Triaba", "https://www.triaba.com/"),
+    ("Valued Opinions", "https://www.valuedopinions.com/"),
+    ("Norstatpanel", "https://www.norstatpanel.com/"),
+    ("Viewfruit", "https://www.viewfruit.com/"),
+    ("Rakuten Insight", "https://member.insight.rakuten.com/"),
+    ("TGM Panel", "https://www.tgmpanel.com/"),
+    ("Marketagent", "https://www.marketagent.com/"),
+    ("PaidViewpoint", "https://www.paidviewpoint.com/"),
+    ("The Panel Station", "https://www.thepanelstation.com/"),
+    ("OnePoll", "https://www.onepoll.com/"),
+    ("OpinionWorld", "https://www.opinionworld.com/"),
+    ("Opinion Bureau", "https://www.opinionbureau.com/"),
+]
+
+CURSOR_INIT_SCRIPT = r"""
+(() => {
+  if (window.__aurixoseCursorReady) return;
+  window.__aurixoseCursorReady = true;
+  const install = () => {
+    if (!document.documentElement || document.getElementById('__aurixose_pointer')) return;
+    const pointer = document.createElement('div');
+    pointer.id = '__aurixose_pointer';
+    pointer.setAttribute('aria-hidden', 'true');
+    pointer.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="30" height="38" viewBox="0 0 30 38">
+      <path d="M3 2 L4 29 L11 22 L17 35 L22 33 L16 20 L27 18 Z"
+        fill="#a78bfa" stroke="#ffffff" stroke-width="2" stroke-linejoin="round" />
+      <path d="M3 2 L4 29 L11 22 L17 35 L22 33 L16 20 L27 18 Z"
+        fill="none" stroke="#4c1d95" stroke-width=".7" />
+    </svg>`;
+    pointer.style.cssText = 'position:fixed;left:0;top:0;width:30px;height:38px;z-index:2147483647;pointer-events:none;transform:translate3d(-100px,-100px,0);filter:drop-shadow(0 2px 4px rgba(0,0,0,.65));transition:filter 120ms ease;';
+    document.documentElement.appendChild(pointer);
+    const move = (x, y) => { pointer.style.transform = `translate3d(${x}px,${y}px,0)`; };
+    document.addEventListener('mousemove', event => move(event.clientX, event.clientY), {passive:true});
+    document.addEventListener('mouseleave', () => move(-100, -100), {passive:true});
+    document.addEventListener('mousedown', () => { pointer.style.filter='drop-shadow(0 0 9px #a78bfa)'; }, {passive:true});
+    document.addEventListener('mouseup', () => { pointer.style.filter='drop-shadow(0 2px 4px rgba(0,0,0,.65))'; }, {passive:true});
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install, {once:true});
+  else install();
+})();
+"""
+
+
+def validate_browser_url(url: str) -> str:
+    """Allow only ordinary public HTTPS destinations for browser navigation."""
+    candidate = (url or "").strip()
+    parsed = urlparse(candidate)
+    if parsed.scheme.lower() != "https" or not parsed.hostname:
+        raise ValueError("Only HTTPS websites can be opened by the browser engine.")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("Website URLs with embedded passwords are not allowed.")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("Invalid website port.") from exc
+    if port not in (None, 443):
+        raise ValueError("Only standard HTTPS port 443 is allowed.")
+    host = parsed.hostname.rstrip(".").lower()
+    if host in {"localhost", "localhost.localdomain"} or host.endswith((".local", ".internal", ".home", ".lan")):
+        raise ValueError("Local-network destinations are blocked.")
+    try:
+        address = ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        address = None
+    if address is not None and not address.is_global:
+        raise ValueError("Private or reserved IP destinations are blocked.")
+    if "." not in host:
+        raise ValueError("A public website hostname is required.")
+    return candidate
+
+
+def find_survey_links(page_title: str, page_url: str, links: list[dict], body_text: str = "") -> list[dict]:
+    """Return visible links whose labels or nearby context suggest a survey."""
+    hits: list[dict] = []
+    for link in links:
+        label = " ".join(str(link.get(k, "")) for k in ("text", "aria", "title")).strip()
+        href = str(link.get("href", ""))
+        haystack = (label + " " + href).casefold()
+        matched = [term for term in SURVEY_TERMS if term in haystack]
+        try:
+            validate_browser_url(href)
+        except ValueError:
+            continue
+        if matched and href:
+            hits.append({"title": label[:180] or "Survey link", "url": href,
+                         "matched": ", ".join(matched[:3]), "page_title": page_title,
+                         "source_url": page_url})
+    if not hits and any(term in (page_title + " " + body_text[:5000]).casefold() for term in SURVEY_TERMS):
+        hits.append({"title": "Survey-related page (open to inspect)", "url": page_url,
+                     "matched": "survey page text", "page_title": page_title,
+                     "source_url": page_url})
+    # Avoid duplicates while retaining discovery order.
+    seen, unique = set(), []
+    for hit in hits:
+        if hit["url"] not in seen:
+            seen.add(hit["url"]); unique.append(hit)
+    return unique[:40]
+
+
+def profile_value_for_question(question: str, profile: dict[str, str]) -> str | None:
+    """Match only a user-supplied profile key explicitly mentioned in the prompt label."""
+    normalized = re.sub(r"[^a-z0-9]+", " ", (question or "").casefold()).strip()
+    if not normalized:
+        return None
+    # Never turn a profile fact into an answer to an opinion, preference, or
+    # explanation prompt. "Preferred language" remains a supported factual field.
+    subjective_patterns = (
+        r"\bwhy\b", r"\bin your opinion\b", r"\bwhat do you think\b",
+        r"\bhow do you feel\b", r"\bdescribe\b", r"\bexplain\b",
+        r"\byour experience\b", r"\bhow satisfied\b", r"\brecommend\b",
+        r"\bdo you agree\b", r"\bdo you disagree\b", r"\brate (?:this|your)\b",
+    )
+    if any(re.search(pattern, normalized) for pattern in subjective_patterns):
+        return None
+    # Intent-specific aliases avoid using, for example, a residence country to
+    # answer a question about countries visited.
+    aliases = {
+        "country of residence": ("country of residence", "country you live", "country do yo
