@@ -74,6 +74,11 @@ public class MainActivity extends Activity {
     }
 
     private void render() {
+        // The same WebView instance is reused for the selected tab. Detach it
+        // before replacing the view tree so navigation never adds a child twice.
+        if (browser != null && browser.getParent() instanceof ViewGroup) {
+            ((ViewGroup) browser.getParent()).removeView(browser);
+        }
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
