@@ -48,7 +48,7 @@ public class MainActivity extends Activity {
     private static final int MUTED = Color.rgb(160, 170, 195);
     private static final int GREEN = Color.rgb(74, 222, 128);
     private static final int RED = Color.rgb(248, 113, 113);
-    private static final int MAX_SITES = 30;
+    private static final int MAX_SITES = SitePolicy.MAX_TABS;
     private static final int REQ_BACKUP = 8101;
     private static final int REQ_RESTORE = 8102;
     private JSONObject data;
@@ -316,19 +316,7 @@ public class MainActivity extends Activity {
     }
 
     private boolean isSafeHttps(String raw) {
-        try {
-            URI uri = new URI(raw);
-            String scheme = uri.getScheme();
-            String host = uri.getHost();
-            if (scheme == null || !scheme.equalsIgnoreCase("https") || host == null ||
-                    uri.getUserInfo() != null || uri.getPort() != -1 && uri.getPort() != 443) return false;
-            String h = host.toLowerCase(Locale.ROOT);
-            if (h.equals("localhost") || h.endsWith(".localhost") || h.endsWith(".local") ||
-                    h.equals("0.0.0.0") || h.equals("127.0.0.1") || h.equals("::1") ||
-                    h.startsWith("10.") || h.startsWith("192.168.") || h.startsWith("169.254.") ||
-                    h.matches("172\\.(1[6-9]|2[0-9]|3[01])\\..*")) return false;
-            return true;
-        } catch (Exception e) { return false; }
+        return SitePolicy.isSafeHttps(raw);
     }
 
     private void analysePage() {
