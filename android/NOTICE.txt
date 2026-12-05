@@ -1,0 +1,3 @@
+AURIXOSE Android v1.8.0 companion project
+Local-first records and user-controlled browser assistance.
+No cloud sign-in, remote profile storage, analytics or survey submission automation.
