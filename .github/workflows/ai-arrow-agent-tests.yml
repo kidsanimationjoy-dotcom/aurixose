@@ -2,7 +2,7 @@ name: AURIXOSE AI Arrow Agent Tests
 
 on:
   push:
-    branches: [ aurixose-v1.5-ai-arrow-agent ]
+    branches: [ aurixose-v1.5-ai-arrow-agent, aurixose-v1.6-local-arrow-brain ]
     paths:
       - "release-v1.5-agent/**"
       - ".github/workflows/ai-arrow-agent-tests.yml"
