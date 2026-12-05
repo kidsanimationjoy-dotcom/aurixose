@@ -1,0 +1,69 @@
+name: Publish AURIXOSE v1.4.0 release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/publish-v1.4.0-release.yml"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the verified Windows package
+        uses: actions/download-artifact@v4
+        with:
+          name: AURIXOSE-Windows-v1.4.0-Package
+          path: release-assets
+          repository: ${{ github.repository }}
+          run-id: 47545930059
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify the release ZIP
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          package = Path("release-assets/AURIXOSE-v1.4.0-Windows-Package.zip")
+          if not package.is_file() or package.stat().st_size < 1000000:
+              raise SystemExit("The expected Windows package ZIP is missing or unexpectedly small.")
+          with ZipFile(package) as archive:
+              bad = archive.testzip()
+              if bad:
+                  raise SystemExit(f"Corrupt ZIP member: {bad}")
+              expected = {"AURIXOSE.exe", "README-FIRST.txt"}
+              actual = set(archive.namelist())
+              if actual != expected:
+                  raise SystemExit(f"Unexpected package contents: {sorted(actual)}")
+          print(f"Verified {package} ({package.stat().st_size:,} bytes)")
+          PY
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.4.0
+          target_commitish: main
+          name: AURIXOSE v1.4.0
+          make_latest: true
+          fail_on_unmatched_files: true
+          files: release-assets/AURIXOSE-v1.4.0-Windows-Package.zip
+          body: |
+            AURIXOSE v1.4.0 — Windows x64
+
+            This release preserves the original v1.3 interface and adds the v1.4 browser automation queue upgrades.
+
+            Install:
+            1. Download and extract the Windows package ZIP.
+            2. Open AURIXOSE.exe.
+            3. Microsoft Edge must be installed.
+
+            Notes:
+            - Windows executable is unsigned; SmartScreen may show a warning. Do not disable Windows security.
+            - Survey sites' age and country eligibility, CAPTCHA, verification, and provider rules are respected.
+            - This release was built in Windows CI and passed 25 automated tests.
