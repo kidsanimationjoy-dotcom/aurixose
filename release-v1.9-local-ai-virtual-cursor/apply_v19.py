@@ -17,11 +17,11 @@ VIRTUAL_ARROW_INIT_SCRIPT = r"""
   const install = () => {
     if (!document.documentElement || document.getElementById('__aurixose_virtual_arrow')) return;
     const style = document.createElement('style');
-    style.textContent = \`#__aurixose_virtual_arrow{position:fixed;z-index:2147483647;pointer-events:none;
+    style.textContent = `#__aurixose_virtual_arrow{position:fixed;z-index:2147483647;pointer-events:none;
       display:none;align-items:center;gap:5px;padding:6px 9px;border-radius:9px;
       background:#7c3aed;color:#fff;font:700 12px Segoe UI,Arial,sans-serif;
       border:2px solid #fff;box-shadow:0 3px 12px rgba(0,0,0,.55);transform:translate(-8px,-72%)}
-      .__aurixose_virtual_target{outline:3px solid #a78bfa!important;outline-offset:3px!important}\`;
+      .__aurixose_virtual_target{outline:3px solid #a78bfa!important;outline-offset:3px!important}`;
     document.documentElement.appendChild(style);
     const cursor = document.createElement('div');
     cursor.id = '__aurixose_virtual_arrow';
