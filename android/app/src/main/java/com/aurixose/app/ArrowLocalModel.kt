@@ -8,19 +8,27 @@ import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 
 /**
- * Optional local Arrow model. It is deliberately kept out of the APK.
- * Calls are made by the Java activity on a worker thread.
+ * Optional on-device Arrow classifier.
+ * No saved profile values are passed to this class.
+ * Each analysis gets a fresh conversation so context cannot leak between pages.
  */
 class ArrowLocalModel {
     @Volatile private var engine: Engine? = null
-    @Volatile private var conversation: Conversation? = null
+
+    private val systemInstruction = Contents.of(
+        "You are the AURIXOSE Arrow field classifier. You do not answer survey questions. " +
+        "Return only JSON with a results array. For each field, select an exact profile_key " +
+        "only when the field clearly requests that saved factual attribute. Otherwise use " +
+        "category unknown. Never infer profile values, opinions, preferences, consent, " +
+        "identity, eligibility, behaviour or personal experiences. Do not create keys."
+    )
 
     @Synchronized
-    fun isLoaded(): Boolean = conversation != null
+    fun isLoaded(): Boolean = engine != null
 
     @Synchronized
     fun initialize(modelPath: String, cacheDir: String) {
-        if (conversation != null) return
+        if (engine != null) return
         val nextEngine = Engine(
             EngineConfig(
                 modelPath = modelPath,
@@ -30,19 +38,7 @@ class ArrowLocalModel {
         )
         try {
             nextEngine.initialize()
-            val nextConversation = nextEngine.createConversation(
-                ConversationConfig(
-                    systemInstruction = Contents.of(
-                        "You are the AURIXOSE Arrow field classifier. You do not answer survey questions. " +
-                        "Return only JSON with a results array. For each field, select an exact profile_key " +
-                        "only when the field clearly requests that saved factual attribute. Otherwise use " +
-                        "category unknown. Never infer profile values, opinions, preferences, consent, " +
-                        "identity, eligibility, behaviour or personal experiences. Do not create keys."
-                    )
-                )
-            )
             engine = nextEngine
-            conversation = nextConversation
         } catch (failure: Throwable) {
             try { nextEngine.close() } catch (_: Throwable) {}
             throw failure
@@ -51,15 +47,20 @@ class ArrowLocalModel {
 
     @Synchronized
     fun classify(prompt: String): String {
-        val activeConversation = conversation
+        val activeEngine = engine
             ?: throw IllegalStateException("The local Arrow model is not loaded.")
-        return activeConversation.sendMessage(prompt).toString()
+        val activeConversation: Conversation = activeEngine.createConversation(
+            ConversationConfig(systemInstruction = systemInstruction)
+        )
+        try {
+            return activeConversation.sendMessage(prompt).toString()
+        } finally {
+            try { activeConversation.close() } catch (_: Throwable) {}
+        }
     }
 
     @Synchronized
     fun close() {
-        try { conversation?.close() } catch (_: Throwable) {}
-        conversation = null
         try { engine?.close() } catch (_: Throwable) {}
         engine = null
     }
