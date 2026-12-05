@@ -253,7 +253,7 @@ public class MainActivity extends Activity {
             if (h.equals("localhost") || h.endsWith(".localhost") || h.endsWith(".local") ||
                     h.equals("0.0.0.0") || h.equals("127.0.0.1") || h.equals("::1") ||
                     h.startsWith("10.") || h.startsWith("192.168.") || h.startsWith("169.254.") ||
-                    h.matches("172\\\\.(1[6-9]|2[0-9]|3[01])\\\\..*")) return false;
+                    h.matches("172\\.(1[6-9]|2[0-9]|3[01])\\..*")) return false;
             return true;
         } catch (Exception e) { return false; }
     }
@@ -266,8 +266,8 @@ public class MainActivity extends Activity {
             + "const es=Array.from(document.querySelectorAll('input,select,textarea')).filter(vis).slice(0,120);"
             + "return JSON.stringify({blocked:false,fields:es.map((e,i)=>{const g=e.closest('fieldset,[data-question],.question,.survey-question,[role=group]');"
             + "const labels=Array.from(e.labels||[]).map(x=>x.innerText||'').join(' ');"
-            + "const q=[g?.querySelector('legend')?.innerText||'',labels,e.getAttribute('aria-label')||'',e.placeholder||'',e.name||''].filter(Boolean).join(' ').replace(/\\\\s+/g,' ').trim();"
-            + "const c=(g?.innerText||e.parentElement?.innerText||'').replace(/\\\\s+/g,' ').trim().slice(0,800);"
+            + "const q=[g?.querySelector('legend')?.innerText||'',labels,e.getAttribute('aria-label')||'',e.placeholder||'',e.name||''].filter(Boolean).join(' ').replace(/\\s+/g,' ').trim();"
+            + "const c=(g?.innerText||e.parentElement?.innerText||'').replace(/\\s+/g,' ').trim().slice(0,800);"
             + "const options=e.tagName==='SELECT'?Array.from(e.options).map(o=>o.text||'').filter(Boolean):[];"
             + "return {index:i,label:q||('Field '+(i+1)),context:c,options:options};})});})()";
         browser.evaluateJavascript(js, raw -> {
