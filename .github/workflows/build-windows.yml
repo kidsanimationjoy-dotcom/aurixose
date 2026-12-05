@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -185,3 +185,29 @@ jobs:
           name: AURIXOSE-v1.4.0-source
           path: AURIXOSE-v1.4.0-source.zip
           if-no-files-found: error
+
+      - name: Publish Windows package as GitHub release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          tag_name: v1.4.0
+          target_commitish: main
+          name: AURIXOSE v1.4.0
+          make_latest: true
+          fail_on_unmatched_files: true
+          files: AURIXOSE-v1.4.0-Windows-Package.zip
+          body: |
+            AURIXOSE v1.4.0 — Windows x64
+
+            Original v1.3 interface preserved, with the v1.4 browser automation queue upgrades.
+
+            Install:
+            1. Download and extract the Windows package ZIP.
+            2. Open AURIXOSE.exe.
+            3. Microsoft Edge must be installed.
+
+            Notes:
+            - The Windows executable is unsigned; SmartScreen may show a warning. Do not disable Windows security.
+            - Survey-site age and country eligibility, CAPTCHA, verification, and provider rules are respected.
+            - The Windows CI build passed 25 automated tests.
