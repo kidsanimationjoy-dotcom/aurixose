@@ -1,0 +1,207 @@
+):
+                continue
+            except Exception:
+                skipped += 1
+        for index in range(min(fields.count(), 180)):
+            field = fields.nth(index)
+            try:
+                meta = field.evaluate("""el => {
+                  const labels=Array.from(el.labels||[]).map(x=>(x.innerText||'').trim());
+                  const fieldset=el.closest('fieldset');
+                  const group=el.closest('[data-question],.question,.survey-question,[role=group]');
+                  const label=[fieldset?.querySelector('legend')?.innerText||'',group?.innerText||'',...labels,
+                    el.getAttribute('aria-label')||'',el.getAttribute('placeholder')||'',el.name||'',el.id||''].filter(Boolean).join(' ');
+                  const r=el.getBoundingClientRect(),s=getComputedStyle(el);
+                  return {tag:el.tagName.toLowerCase(),type:(el.type||'').toLowerCase(),label,
+                    visible:r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none',
+                    required:!!el.required,disabled:!!el.disabled,checked:!!el.checked,value:el.value||''};
+                }""")
+                if not meta["visible"] or meta["disabled"] or meta["type"] in ("hidden", "submit", "button", "password", "file", "checkbox", "radio"):
+                    continue
+                answer = profile_value_for_question(meta["label"], profile)
+                if not answer:
+                    if meta["required"]:
+                        skipped += 1
+                    continue
+                if meta["tag"] == "select":
+                    options = field.locator("option")
+                    exact = None
+                    for j in range(options.count()):
+                        option = options.nth(j)
+                        label = (option.inner_text() or "").strip()
+                        value = option.get_attribute("value") or ""
+                        if label.casefold() == answer.casefold() or value.casefold() == answer.casefold():
+                            exact = value
+                            break
+                    if exact is None:
+                        skipped += 1
+                    else:
+                        move_pointer(field); field.select_option(value=exact); filled += 1
+                elif meta["tag"] == "input" and meta["type"] in ("text", "search", "email", "number") and meta["type"] != "email":
+                    move_pointer(field); field.fill(answer); filled += 1
+                elif meta["tag"] == "textarea":
+                    skipped += 1
+            except Exception:
+                skipped += 1
+        self._status(f"Profile assistance filled {filled} exact saved-profile match(es); {skipped} field(s) were left for your review.")
+        # Safe submission is optional and domain-whitelisted. Any CAPTCHA,
+        # verification, consent, subjective prompt, free-text, or unmatched
+        # required field forces a human review.
+        if host not in {str(h).lower() for h in auto_submit_domains}:
+            self._status("Automatic submission is off for this provider. Review the remaining questions and submit yourself.")
+            return False
+        if self._queue_pause.is_set() or self._stopping.is_set():
+            self._status("Queue paused before submission."); return False
+        return self._submit_if_clear(page, filled)
+
+    def _submit_if_clear(self, page, filled: int) -> bool:
+        if filled <= 0:
+            self._status("No verified profile answers were filled; automatic submission was skipped."); return False
+        try:
+            body = (page.locator("body").inner_text(timeout=2500) or "").casefold()
+            if any(term in body for term in ("captcha", "recaptcha", "hcaptcha", "verify you are human",
+                                               "verification code", "one-time password", "security check")):
+                self._status("Verification or CAPTCHA detected. Automatic submission was blocked.")
+                return False
+            if any(term in body for term in ("why do you", "in your opinion", "describe your", "explain why",
+                                              "how do you feel", "do you agree", "your experience")):
+                self._status("Subjective questions detected. Please answer them yourself.")
+                return False
+            controls = page.locator("input:not([type=hidden]),textarea,select")
+            for i in range(min(controls.count(), 180)):
+                field = controls.nth(i)
+                try:
+                    state = field.evaluate("""el => {
+                      const r=el.getBoundingClientRect(),s=getComputedStyle(el);
+                      return {visible:r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none',
+                        disabled:!!el.disabled,type:(el.type||'').toLowerCase(),tag:el.tagName.toLowerCase(),
+                        value:(el.value||'').trim(),checked:!!el.checked,required:!!el.required};
+                    }""")
+                    if not state["visible"] or state["disabled"] or state["type"] in ("hidden", "submit", "button"):
+                        continue
+                    if state["type"] in ("checkbox", "file", "password"):
+                        self._status("Consent, upload, or protected input requires your review; submission blocked.")
+                        return False
+                    if state["type"] == "radio":
+                        name = field.get_attribute("name")
+                        if name and page.locator(f'input[type=radio][name="{name}"]:checked').count() == 0:
+                            self._status("A required choice is unanswered; submission blocked."); return False
+                    elif state["required"] and not state["value"]:
+                        self._status("A required field is unanswered; submission blocked."); return False
+                except Exception:
+                    return False
+            # Require an obvious survey-final action; never press Next/Continue.
+            buttons = page.locator("button, input[type=submit]")
+            for index in range(min(buttons.count(), 100)):
+                button = buttons.nth(index)
+                text = (button.inner_text() or button.get_attribute("value") or button.get_attribute("aria-label") or "").strip().casefold()
+                if text not in ("submit survey", "submit answers", "finish survey", "complete survey", "submit"):
+                    continue
+                if self._queue_pause.is_set() or self._stopping.is_set():
+                    self._status("Queue paused before submission."); return False
+                bounds = button.bounding_box()
+                if bounds:
+                    page.mouse.move(bounds["x"] + bounds["width"] / 2, bounds["y"] + bounds["height"] / 2, steps=10)
+                button.click(timeout=2500)
+                self._status("Submitted using the provider-permitted allowlist. Check the provider's confirmation.")
+                return True
+            self._status("No unambiguous final-submit button found; nothing was submitted.")
+            return False
+        except Exception as exc:
+            self._status(f"Submission safety check stopped: {str(exc)[:160]}")
+            return False
+
+    def _begin_survey_if_clear(self, page) -> bool:
+        if self._queue_pause.is_set() or self._stopping.is_set():
+            return False
+        # Start only when a single clearly labelled, visible survey-start control exists.
+        try:
+            candidates = page.get_by_role("button", name=re.compile(r"^(start survey|begin survey|take survey|start study)$", re.I))
+            if candidates.count() == 1 and candidates.first.is_visible():
+                candidates.first.click(timeout=2500)
+                page.wait_for_timeout(900)
+                return True
+            links = page.get_by_role("link", name=re.compile(r"^(start survey|begin survey|take survey|start study)$", re.I))
+            if links.count() == 1 and links.first.is_visible():
+                href = links.first.get_attribute("href") or ""
+                if href:
+                    validate_browser_url(urlparse(page.url)._replace(path=href).geturl() if href.startswith("/") else href)
+                links.first.click(timeout=2500)
+                page.wait_for_timeout(900)
+                return True
+        except Exception:
+            pass
+        return False
+
+    def _run_survey_queue(self, profile: dict[str, str], allowed_domains: list[str]):
+        """Process discovered links sequentially; pause for any unknown response."""
+        self._scan_pages()
+        queue_rows = list(self._results)
+        done, reviewed = 0, 0
+        self._status(f"Survey queue started: {len(queue_rows)} candidate link(s).")
+        seen = set()
+        for position, row in enumerate(queue_rows, start=1):
+            if self._queue_pause.is_set() or self._stopping.is_set():
+                self._status(f"Survey queue paused. Completed {done}; left {len(queue_rows) - position + 1}.")
+                return
+            url = row["url"]
+            if url in seen:
+                continue
+            seen.add(url)
+            host = (urlparse(url).hostname or "").lower()
+            self._status(f"Queue {position}/{len(queue_rows)} — opening {host}")
+            page = None
+            try:
+                page = self._context.new_page()
+                page.goto(validate_browser_url(url), wait_until="domcontentloaded", timeout=25000)
+                page.evaluate(CURSOR_INIT_SCRIPT)
+                if self._queue_pause.is_set() or self._stopping.is_set():
+                    break
+                self._begin_survey_if_clear(page)
+                if self._page_requires_human(page):
+                    reviewed += 1
+                    self._status(f"{host}: eligibility or human verification detected. Skipped for your review.")
+                    continue
+                submitted = self._fill_profile(profile, allowed_domains, page=page)
+                if submitted:
+                    done += 1
+                    page.close()
+                    time.sleep(0.8)
+                    continue
+                reviewed += 1
+                self._status(f"{host}: paused for your answers or submission review. The queue will not guess.")
+                # Do not march past a partially answered survey and risk losing work.
+                return
+            except Exception as exc:
+                reviewed += 1
+                self._status(f"{host}: survey item stopped safely — {str(exc)[:140]}")
+        self._status(f"Survey queue finished. Automatically completed {done}; {reviewed} item(s) need review.")
+
+    def _page_requires_human(self, page) -> bool:
+        try:
+            body = (page.locator("body").inner_text(timeout=1800) or "").casefold()
+            terms = ("captcha", "recaptcha", "hcaptcha", "verify you are human", "verification code",
+                     "screening question", "are you eligible", "confirm your age", "consent to participate")
+            return any(term in body for term in terms)
+        except Exception:
+            return True
+
+    def _shutdown(self):
+        self._queue_pause.set()
+        try:
+            if self._browser:
+                self._browser.close()
+        except Exception:
+            pass
+        try:
+            if self._playwright:
+                self._playwright.stop()
+        except Exception:
+            pass
+        try:
+            if self._edge_process and self._edge_process.poll() is None:
+                self._edge_process.terminate()
+        except Exception:
+            pass
+        self._browser = self._context = self._playwright = None
+        self._status("Dedicated browser session closed.")
