@@ -1,3 +1,12 @@
-AURIXOSE Android v1.8.0 companion project
-Local-first records and user-controlled browser assistance.
-No cloud sign-in, remote profile storage, analytics or survey submission automation.
+AURIXOSE Android v1.9.0 companion project
+
+Optional local model:
+- Model: litert-community/SmolLM2-135M-Instruct
+- Format: LiteRT-LM .litertlm
+- Model licence: Apache-2.0
+- Upstream: https://huggingface.co/litert-community/SmolLM2-135M-Instruct
+- Runtime: Google AI Edge LiteRT-LM Android Kotlin API
+- No model is bundled in the APK. The optional file is downloaded to private app storage.
+- AURIXOSE passes question/context/choice text and allowed profile key names only. It never sends saved profile values to the model.
+
+Local-first records. No remote profile storage or analytics. Survey start and submission are manual.

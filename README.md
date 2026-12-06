@@ -48,3 +48,12 @@ A native Android companion project is available under `android/`. It includes lo
 Build instructions: see [android/README.md](android/README.md). A debug APK is built by [the Android workflow](.github/workflows/build-android.yml).
 
 Android currently uses its own local rules-based Arrow classifier; it does not yet share the optional desktop Ollama model or live Windows pointer. Desktop and Android records are stored separately and are not synced. Both platforms require manual review and manual survey submission.
+
+
+## AURIXOSE v1.9.0 — local Arrow AI and independent software cursor
+
+The v1.9 upgrade adds an independently controlled software cursor inside the Edge/WebView page on Windows and Android. It can move between visible fields and focus the highlighted field without moving the physical system mouse.
+
+Android adds an optional LiteRT-LM model download that runs locally after installation. Its analysis prompt contains question context, choice labels and approved profile key names only. The app retrieves saved factual values locally after a key match. Windows retains its optional loopback-only Ollama/Qwen integration. The platforms now share the same factual-only result policy and review flow, but their models differ in size and capability.
+
+**Limits:** No system-wide second hardware mouse is created. No model can guarantee understanding every question. Uncertain, subjective, consent, verification and eligibility questions remain user-controlled. AURIXOSE does not bypass provider rules or automatically start or submit surveys. Users must check age and location requirements and manually submit only where the provider permits assistance.
