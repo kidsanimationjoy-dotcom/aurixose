@@ -23,7 +23,7 @@ public class ArrowModelResponseParserTest {
         JSONObject profile=new JSONObject().put("country of residence","Nigeria");
         JSONArray fields=new JSONArray().put(new JSONObject().put("index",4)
                 .put("label","In which nation is your permanent residence?")
-                .put("context","Choose your current country"));
+                .put("context","Select the location where your permanent home is based"));
         String response="{\"results\":[{\"index\":4,\"category\":\"factual_profile\",\"profile_key\":\"country of residence\"}]}";
         JSONArray rows=ArrowModelResponseParser.parseSuggestions(response,fields,profile);
         assertEquals(1,rows.length());
